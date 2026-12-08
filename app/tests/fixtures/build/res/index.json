@@ -1,0 +1,11 @@
+{
+ "version": "fixture00001",
+ "folders": [
+  {"name": "Cheat sheet", "docs": [
+   {"id": "sheet", "title": "Cheat sheet", "detail": "§1–1", "pdf": "sheet/cheatsheet.pdf", "first": 1,
+    "pages": [{"file": "sheet/01.svg", "w": 612, "h": 792}, {"file": "sheet/02.svg", "w": 612, "h": 792}]},
+   {"id": "sheet/1", "title": "§1 Subspaces", "detail": "L1–2", "pdf": "sheet/cheatsheet.pdf", "first": 2,
+    "pages": [{"file": "sheet/02.svg", "w": 612, "h": 792}]}
+  ]}
+ ]
+}

@@ -1,0 +1,25 @@
+# Everything the engine knows about your course comes from course/.
+# Fill this file in first; the skills in .agents/skills/ explain each part.
+
+code = "COURSE 101"         # shown in the title bar and to the tutor
+name = "Course name"
+school = ""                 # optional
+term = ""                   # optional, e.g. "Fall 2026"
+exam = "final exam"         # what you are preparing for
+exam_date = ""              # optional, "YYYY-MM-DD"
+grader = "the instructor"   # whose marking standard the tutor's reviews follow
+
+# Faults the tutor checks written answers for; reviews cite them by number (fault 1, fault 2, ...).
+rubric = []
+
+# The skills the exam tests. Every drill, quiz and bank item tags itself with these ids,
+# and "Progress by pattern" counts attempts per id.
+# [[patterns]]
+# id = "P01"
+# name = "Subspace test"
+# lectures = "L1–2"          # optional: where it is taught
+
+# Drill topics to do first, in order, each with the reason it is on the list.
+# [[recommended]]
+# topic = "eigen"            # a registered topic key
+# why = "L20: every diagonalization starts here"

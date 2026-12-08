@@ -1,0 +1,13 @@
+code = "TEST 101"
+name = "Example course"
+exam = "assessment"
+grader = "the instructor"
+rubric = []
+
+[[patterns]]
+id = "reasoning"
+name = "Reasoning"
+
+[[patterns]]
+id = "calculating"
+name = "Calculating"

@@ -1,0 +1,42 @@
+code = "TEST 101"
+name = "Practice methods"
+school = "Example College"
+term = "Spring 2030"
+exam = "assessment"
+exam_date = "2030-05-14"
+grader = "the course marker"
+rubric = [
+  "No goal.",
+  "Unsupported claim.",
+  "Missing assumption.",
+  "Wrong operation.",
+  "Missing example.",
+  "No conclusion.",
+  "Units omitted.",
+  "Unjustified approximation.",
+]
+
+[[patterns]]
+id = "P01"
+name = "Reasoning"
+
+[[patterns]]
+id = "P03"
+name = "Examples"
+
+[[patterns]]
+id = "P04"
+name = "Arguments"
+
+[[patterns]]
+id = "theory"
+name = "Parity"
+
+[[patterns]]
+id = "P99"
+name = "Sums"
+lectures = "Unit A"
+
+[[recommended]]
+topic = "zz-test-sum"
+why = "Practice checking a small calculation first."

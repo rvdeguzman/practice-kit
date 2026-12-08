@@ -1,0 +1,95 @@
+{
+  "built": "2026-12-02T00:00:00+00:00",
+  "items": [
+    {
+      "id": "F01",
+      "group": "Foundations",
+      "label": "Foundations · 1",
+      "kind": "proof",
+      "patterns": ["P01"],
+      "minutes": 10,
+      "pair": null,
+      "source": "problem-bank/foundations.typ",
+      "source_hash": "00",
+      "prompt_svg": "svg/F01.prompt.svg",
+      "prompt_typ": "Show that $W = {(x, y) : x = 2 y}$ is a subspace of $RR^2$.",
+      "form": {
+        "stem_svg": null,
+        "choices": null,
+        "justify": true,
+        "parts": []
+      },
+      "official_typ": null,
+      "answer_typ": "BANK-ANSWER-SENTINEL closure under addition and scalar multiplication.",
+      "method_typ": "BANK-METHOD-SENTINEL unwrap the definition."
+    },
+    {
+      "id": "A3-01-O",
+      "group": "A3",
+      "label": "Assignment 3 · Q1 (original)",
+      "kind": "justify",
+      "patterns": ["P03", "P04"],
+      "minutes": null,
+      "pair": "A3-01-V",
+      "source": "problem-bank/assignment-data/a3.typ",
+      "source_hash": "01",
+      "prompt_svg": "svg/A3-01-O.prompt.svg",
+      "prompt_typ": "Is the list independent?",
+      "form": {
+        "stem_svg": "svg/A3-01-O.stem.svg",
+        "choices": [
+          "True",
+          "False"
+        ],
+        "justify": true,
+        "parts": [
+          {
+            "label": "a",
+            "prompt_typ": "part a",
+            "svg": "svg/A3-01-O.part-a.svg",
+            "choices": [
+              "True",
+              "False"
+            ],
+            "answer_typ": "PART-A-ANSWER-SENTINEL"
+          },
+          {
+            "label": "b",
+            "prompt_typ": "part b",
+            "svg": "svg/A3-01-O.part-b.svg",
+            "choices": [
+              "True",
+              "False"
+            ],
+            "answer_typ": null
+          }
+        ]
+      },
+      "official_typ": "BANK-OFFICIAL-SENTINEL independent by inspection.",
+      "answer_typ": "BANK-ANSWER-SENTINEL yes.",
+      "method_typ": null
+    },
+    {
+      "id": "A3-01-V",
+      "group": "A3",
+      "label": "Assignment 3 · Q1 (variant)",
+      "kind": "justify",
+      "patterns": ["P03"],
+      "minutes": null,
+      "pair": "A3-01-O",
+      "source": "problem-bank/assignment-data/a3.typ",
+      "source_hash": "02",
+      "prompt_svg": "svg/A3-01-V.prompt.svg",
+      "prompt_typ": "Is the other list independent?",
+      "form": {
+        "stem_svg": null,
+        "choices": null,
+        "justify": true,
+        "parts": []
+      },
+      "official_typ": null,
+      "answer_typ": "BANK-ANSWER-SENTINEL no.",
+      "method_typ": null
+    }
+  ]
+}

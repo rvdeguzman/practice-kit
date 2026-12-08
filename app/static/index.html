@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Course practice</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+  <nav id="activity" aria-label="Views">
+    <button type="button" data-view="drill" title="Drill: generated problems, checked exactly">∑</button>
+    <button type="button" data-view="quiz" title="Quiz: fast theory, answer with keys 1–4">?</button>
+    <button type="button" data-view="bank" title="Proofs: the course bank, reviewed by the tutor">∴</button>
+    <button type="button" data-view="lists" title="Saved: starred questions and your own lists">★</button>
+    <button type="button" data-view="res" title="Resources: the cheat sheet and course reading material">§</button>
+    <button type="button" id="nav-rail-toggle" class="nav-toggle" aria-controls="nav"></button>
+  </nav>
+
+  <aside id="nav">
+    <header>
+      <h1 id="course-title">Course <span>practice</span></h1>
+      <button type="button" id="nav-toggle" class="pane-toggle nav-toggle" aria-controls="nav"></button>
+      <h2 id="nav-title"></h2>
+    </header>
+    <div id="nav-drill" class="nav-body">
+      <div id="drill-list"></div>
+    </div>
+    <div id="nav-quiz" class="nav-body" hidden>
+      <div id="quiz-list"></div>
+    </div>
+    <div id="nav-bank" class="nav-body" hidden>
+      <div class="filters">
+        <select id="filter-pattern" aria-label="Filter by pattern"></select>
+        <select id="filter-status" aria-label="Filter by status"></select>
+      </div>
+      <div id="bank-list"></div>
+    </div>
+    <div id="nav-lists" class="nav-body" hidden>
+      <div class="filters">
+        <button type="button" id="list-new" class="grow">New list</button>
+      </div>
+      <div id="lists"></div>
+    </div>
+    <div id="nav-res" class="nav-body" hidden>
+      <div id="res-list"></div>
+    </div>
+    <p class="nav-hint meta">Click opens a preview tab; double-click keeps it. Drag a tab or an item onto the right edge of a pane to split.</p>
+    <details id="stats" open>
+      <summary>Progress by pattern</summary>
+      <table>
+        <thead>
+          <tr>
+            <th>Pattern</th>
+            <th title="Graded attempts">tries</th>
+            <th title="Correct or passed">pass</th>
+            <th title="Passed on the first try of a sitting with no hint, chat or reveal">cold</th>
+            <th>last</th>
+          </tr>
+        </thead>
+        <tbody id="stats-body"></tbody>
+      </table>
+    </details>
+  </aside>
+
+  <main id="editor"></main>
+
+  <aside id="chat">
+    <div id="chat-resize" class="resize" role="separator" aria-orientation="vertical" tabindex="0"
+      aria-label="Resize the tutor" title="Drag to resize; arrow keys nudge; double-click resets"></div>
+    <header>
+      <button type="button" id="chat-toggle" class="pane-toggle" aria-controls="chat"></button>
+      <h2>Tutor</h2>
+      <button type="button" id="chat-question" class="ghost" title="The tutor follows the last problem you focused; click to show it"></button>
+    </header>
+    <div id="model-picker">
+      <label for="tutor-model">Model</label>
+      <form id="model-search" class="row">
+        <input id="model-query" type="search" aria-label="Search OMP models" placeholder="Search models or provider/">
+        <button type="submit" id="models-refresh">Search</button>
+      </form>
+      <div class="row">
+        <select id="tutor-model" disabled><option>Loading models…</option></select>
+      </div>
+      <span id="model-status" class="meta" role="status">Connecting to OMP…</span>
+    </div>
+    <div id="messages"></div>
+    <div id="quick">
+      <button type="button" data-action="review">Where did I go wrong?</button>
+      <button type="button" data-action="hint">Hint</button>
+      <button type="button" data-action="explain">Explain this step</button>
+      <button type="button" data-action="define" title="The tutor quotes the cheat-sheet definitions this question uses">Definitions</button>
+    </div>
+    <form id="composer">
+      <div id="chat-thumb"></div>
+      <textarea id="chat-input" rows="2"
+        placeholder="Ask the tutor. Enter sends, Shift+Enter makes a new line; paste or attach a photo of your work."></textarea>
+      <div class="row">
+        <span id="chat-attach"></span>
+        <span class="grow"></span>
+        <button type="button" id="chat-stop" hidden>Stop</button>
+        <button type="submit" id="chat-send" class="primary">Send</button>
+      </div>
+    </form>
+  </aside>
+</div>
+<div id="toast" hidden></div>
+<script src="/static/vendor/marked/marked.min.js"></script>
+<script src="/static/vendor/katex/katex.min.js"></script>
+<script src="/static/vendor/katex/auto-render.min.js"></script>
+<script src="/static/quiz.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

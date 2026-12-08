@@ -1,0 +1,60 @@
+# Agent guide
+
+This repository is an exam practice app for one course. The engine is generic, and `course/` holds the student's course. The student asks you to set it up and to build their course into it.
+
+Each copy is standalone. There is no upstream: never add a remote, pull, or push. Commit to the local repository.
+
+## Layout rule
+
+Everything under `course/` belongs to the student's course. Everything else is the engine.
+
+- Put course content in `course/` only.
+- Change the engine only when a skill tells you to, such as a new answer syntax in `mech/parse.py`. Add tests for the change in the same commit.
+- Never commit `data/` (the student's progress and tutor chats), `bank/build/`, or `app/static/vendor/`. `.gitignore` already lists them.
+
+| Path | What |
+|---|---|
+| `course/course.toml` | Course name, exam, grader, patterns, rubric, and recommended drills |
+| `course/cheatsheet.typ`, `course/prep.typ` | Cheat sheet and shared Typst macros |
+| `course/bank/*.typ` | Written questions for **Proofs**, one group per file |
+| `course/drills/*.py` | Drill and quiz generators |
+| `course/slides/*.pdf` | Lecture notes and slides shown in **Resources** |
+| `course/sources/` | The student's raw files; the engine never reads them |
+| `course/tests/` | Checks for course content; `make test` runs them |
+| `mech/` | Drill engine: problem contract, answer parsing, checker and quiz helpers |
+| `bank/` | Builds `course/` Typst into `bank/build/` |
+| `app/` | Server, tutor, store, and the page |
+
+## Set up a new copy
+
+1. Run `git status`. If it fails, run `git init`, then commit everything with the message `Start from practice-kit`.
+2. Install the tools that are missing:
+	- `uv`, `typst`, and `mutool` from mupdf. On macOS, run `brew install uv typst mupdf`. On Linux, use the package manager or each project's install page.
+	- The tutor runs on `omp`. Install it with `bun install -g @oh-my-pi/pi-coding-agent` (install Bun first if needed). Then ask the student to run `omp` once and log in to a model provider. Skip this step if the student does not want the tutor. Every other mode works without it.
+3. Run `make test`. The engine tests must pass on the empty course.
+4. Before `make run`, check the port. `make run` first runs `make free`, which kills every process on port 8251. If `lsof -ti tcp:8251` prints a process that is not this app, set `PRACTICE_PORT` to a free port.
+5. Run `make run` and open http://127.0.0.1:8251/. The first run downloads KaTeX and marked. An empty course shows empty lists.
+
+## Build the course
+
+Ask the student to put their files in `course/sources/`: the outline, lecture notes or slides, assignments, posted solutions, and past exams. Then follow the `build-course` skill.
+
+## Skills
+
+The skills live in `.agents/skills/`, and `.claude/skills` links to the same folder. If your agent does not load skills from either place, read the files directly.
+
+| Skill | Use it to |
+|---|---|
+| `.agents/skills/build-course/SKILL.md` | Turn the student's files into a course, end to end |
+| `.agents/skills/cheat-sheet/SKILL.md` | Write `course/cheatsheet.typ` |
+| `.agents/skills/problem-bank/SKILL.md` | Write the written questions in `course/bank/` |
+| `.agents/skills/drill-generator/SKILL.md` | Write a drill topic with an exact checker |
+| `.agents/skills/quiz-generator/SKILL.md` | Write true/false and multiple-choice quiz topics |
+
+## Checks
+
+- `make test`: engine tests, property tests on every registered drill and quiz topic, and `course/tests/`.
+- `make bank`: builds the bank, cheat sheet, and slides. It fails on a malformed record or an unknown pattern id.
+- `make run`: open the page and try what you changed.
+
+Run all three before you tell the student a change is done.
