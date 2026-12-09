@@ -2,8 +2,9 @@
 
     uv run --with sympy python app/server.py [--open]
 
-Environment: PRACTICE_PORT (8251), PRACTICE_MODEL (omp --model; default is omp's own default),
-PRACTICE_OMP_CMD (command that replaces `omp`), PRACTICE_DATA (state directory),
+Environment: PRACTICE_PORT (8251), PRACTICE_TUTOR (omp, claude, codex or pi; default: the first on PATH),
+PRACTICE_TUTOR_CMD (command that replaces the tutor CLI), PRACTICE_MODEL (initial tutor model; default is
+the CLI's own default), PRACTICE_DATA (state directory),
 PRACTICE_PUBLIC_HOSTS (comma-separated `host:port` names served over HTTPS by a reverse proxy).
 
 Answers and solutions leave this process only through /api/reveal.  Requests must name this server
@@ -49,6 +50,9 @@ from mech.core import TOPICS, Problem  # noqa: E402
 from mech.quiz import sibling_seed  # noqa: E402
 
 from app import tutor as tutoring  # noqa: E402
+from app.tutors import backend as tutor_backend, detect as detect_tutor  # noqa: E402
+from app.tutors import base as tutor_base  # noqa: E402
+from app.tutors.base import TutorBusy, TutorError  # noqa: E402
 from app.store import NameTaken, Store  # noqa: E402
 
 ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
@@ -76,7 +80,7 @@ HELP_KIND = {
     "chat": "chat", "review": "chat", "define": "chat", "grade": "chat", "grade-part": "chat",
     "hint": "hint", "hint-part": "hint",
 }  # fmt: skip
-TUTOR_PROCESSES = 5  # replies that can run at once; each omp process holds about 300 MB
+TUTOR_PROCESSES = 5  # replies that can run at once; a long-lived CLI process holds about 300 MB
 
 
 class ApiError(Exception):
@@ -223,7 +227,7 @@ class Replies:
                     reply.add(piece)
             else:
                 complete = True
-        except tutoring.TutorError as error:
+        except TutorError as error:
             failure = str(error)
         finally:
             pieces.close()  # aborts a turn left unfinished
@@ -256,7 +260,8 @@ class App:
         data_dir: Path | None = None,
         bank_build: Path | None = None,
         course_dir: Path | None = None,
-        omp_base: tuple[str, ...] = ("omp",),
+        tutor: str = "omp",
+        tutor_cmd: tuple[str, ...] | None = None,
         model: str | None = None,
     ):
         course_dir = course_dir or ROOT / "course"
@@ -280,12 +285,12 @@ class App:
         self.store = Store(self.data_dir / "practice.sqlite")
 
         self.title = " ".join(value for value in (self.course["code"] or self.course["name"], self.course["exam"], "practice") if value)
-        session_root = self.data_dir / "omp"
+        self.tutor_name = tutor
+        make = tutor_backend(tutor)
+        prompt = tutoring.system_prompt(config, sheets)
+        session_root, log = self.data_dir / tutor, self.data_dir / f"{tutor}.log"
         self.tutor = tutoring.TutorPool(
-            tutoring.omp_command(tutoring.system_prompt(config, sheets), session_root, omp_base, model),
-            session_root,
-            self.data_dir / "omp.log",
-            TUTOR_PROCESSES,
+            lambda: make(tutor_cmd or (tutor,), prompt, session_root, log, model), TUTOR_PROCESSES
         )
         self._bank: dict[str, dict] = {}
         self._bank_mtime: int | None = None
@@ -823,9 +828,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(405, "method not allowed")
         except ApiError as error:
             self._json({"error": error.message}, error.status)
-        except tutoring.TutorBusy as error:
+        except TutorBusy as error:
             self._json({"error": str(error)}, 409)
-        except tutoring.TutorError as error:
+        except TutorError as error:
             self._json({"error": str(error)}, 503)
         except ConnectionError:
             pass  # the browser went away
@@ -896,7 +901,7 @@ class Handler(BaseHTTPRequestHandler):
         if reply is None:
             self._event("idle", {})
             return
-        for event in reply.events(tutoring.RpcTutor.HEARTBEAT):
+        for event in reply.events(tutor_base.HEARTBEAT):
             if event is None:
                 self.wfile.write(b": keep-alive\n\n")  # also how a closed tab is noticed and its thread freed
             else:
@@ -914,7 +919,7 @@ class Handler(BaseHTTPRequestHandler):
 
 ROUTES: dict[tuple[str, str], Callable[[Handler, dict], None]] = {
     ("GET", "/api/catalog"): lambda h, q: h._json(h.app.catalog()),
-    ("GET", "/api/tutor/models"): lambda h, q: h._json(h.app.tutor.models(q.get("q", ""))),
+    ("GET", "/api/tutor/models"): lambda h, q: h._json({"tutor": h.app.tutor_name, **h.app.tutor.models(q.get("q", ""))}),
     ("POST", "/api/tutor/model"): lambda h, q: h._json(h.app.select_model(h._body())),
     ("GET", "/api/bank/item"): lambda h, q: h._json(h.app.bank_item(q.get("id", ""))),
     ("GET", "/api/chat/history"): lambda h, q: h._json(h.app.history(q.get("id", ""), q.get("all") == "1")),
@@ -956,9 +961,14 @@ def main() -> None:
     port = int(os.environ.get("PRACTICE_PORT", "8251"))
     public_hosts = tuple(h for h in os.environ.get("PRACTICE_PUBLIC_HOSTS", "").split(",") if h)
     data_dir = os.environ.get("PRACTICE_DATA")
+    tutor = os.environ.get("PRACTICE_TUTOR") or detect_tutor()
+    if tutor is None:
+        print("No tutor CLI on PATH (omp, claude, codex or pi): every mode but the tutor works.", flush=True)
+    command = os.environ.get("PRACTICE_TUTOR_CMD")
     app = App(
         data_dir=Path(data_dir) if data_dir else None,
-        omp_base=tuple(shlex.split(os.environ.get("PRACTICE_OMP_CMD", "omp"))),
+        tutor=tutor or "omp",
+        tutor_cmd=tuple(shlex.split(command)) if command else None,
         model=os.environ.get("PRACTICE_MODEL") or None,
     )
     try:
@@ -970,6 +980,7 @@ def main() -> None:
     print(f"{len(TOPICS) - quizzes} drill topics, {quizzes} quiz topics, {len(app.bank())} bank items", flush=True)
     if not app.bank():
         print("No bank items: add problems under course/bank/, then run `make bank`.", flush=True)
+    print(f"Tutor: {app.tutor_name}", flush=True)
     print(f"{app.title}: {url}", flush=True)
     for host in public_hosts:
         print(f"{app.title}: https://{host}/", flush=True)

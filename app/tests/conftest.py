@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app import server, tutor  # noqa: E402
+from app import server  # noqa: E402
+from app.tutors import base as tutor_base  # noqa: E402
 
 TESTS = Path(__file__).resolve().parent
 
@@ -66,12 +67,13 @@ def client(tmp_path, monkeypatch):
     omp_log = tmp_path / "omp-frames.jsonl"
     omp_log.touch()
     monkeypatch.setenv("FAKE_OMP_LOG", str(omp_log))
-    monkeypatch.setattr(tutor.RpcTutor, "HEARTBEAT", 0.05)
+    monkeypatch.setattr(tutor_base, "HEARTBEAT", 0.05)
     app = server.App(
         data_dir=tmp_path / "data",
         bank_build=TESTS / "fixtures" / "build",
         course_dir=TESTS / "fixtures" / "course",
-        omp_base=(sys.executable, str(TESTS / "fake_omp.py")),
+        tutor="omp",
+        tutor_cmd=(sys.executable, str(TESTS / "fakes" / "fake_omp.py")),
     )
     httpd = server.make_server(app, 0, ("box.example.ts.net:8251",))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()

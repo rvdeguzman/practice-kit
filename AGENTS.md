@@ -2,7 +2,7 @@
 
 This repository is an exam practice app for one course. The engine is generic, and `course/` holds the student's course. The student asks you to set it up and to build their course into it.
 
-Each copy is standalone. There is no upstream: never add a remote, pull, or push. Commit to the local repository.
+A student's copy is standalone, so their course stays private. Never add a remote, pull, or push from it. Commit to the local repository.
 
 ## Layout rule
 
@@ -27,10 +27,10 @@ Everything under `course/` belongs to the student's course. Everything else is t
 
 ## Set up a new copy
 
-1. Run `git status`. If it fails, run `git init`, then commit everything with the message `Start from practice-kit`.
+1. Run `git status`. If it fails, run `git init`, then commit everything with the message `Start from practice-kit`. If `git remote -v` lists `origin` (the copy was cloned from GitHub), run `git remote remove origin`.
 2. Install the tools that are missing:
 	- `uv`, `typst`, and `mutool` from mupdf. On macOS, run `brew install uv typst mupdf`. On Linux, use the package manager or each project's install page.
-	- The tutor runs on `omp`. Install it with `bun install -g @oh-my-pi/pi-coding-agent` (install Bun first if needed). Then ask the student to run `omp` once and log in to a model provider. Skip this step if the student does not want the tutor. Every other mode works without it.
+	- The tutor runs on the first of `omp`, `claude` (Claude Code), `codex`, or `pi` on `PATH`. Ask the student which one they use, and set `PRACTICE_TUTOR` in their shell profile if it is not the first one installed. Ask them to run that CLI once and log in. Skip this step if the student does not want the tutor. Every other mode works without it.
 3. Run `make test`. The engine tests must pass on the empty course.
 4. Before `make run`, check the port. `make run` first runs `make free`, which kills every process on port 8251. If `lsof -ti tcp:8251` prints a process that is not this app, set `PRACTICE_PORT` to a free port.
 5. Run `make run` and open http://127.0.0.1:8251/. The first run downloads KaTeX and marked. An empty course shows empty lists.

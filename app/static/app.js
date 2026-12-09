@@ -528,7 +528,7 @@ const modelKey = (model) => JSON.stringify([model.provider, model.modelId ?? mod
 async function loadModels() {
   state.model.pending = true;
   setBusy();
-  modelStatus.textContent = 'Loading OMP models…';
+  modelStatus.textContent = 'Loading models…';
   try {
     const data = await api(`/api/tutor/models?q=${encodeURIComponent($('#model-query').value.trim())}`);
     state.model.current = data.current;
@@ -544,8 +544,8 @@ async function loadModels() {
     fill(modelSelect, ...groups.values());
     if (data.current) modelSelect.value = modelKey(data.current);
     modelStatus.textContent = data.total > data.models.length
-      ? `Showing ${data.models.length} of ${data.total}. Search to narrow. Applies to all questions.`
-      : `${data.total} matching models. Applies to all questions.`;
+      ? `Showing ${data.models.length} of ${data.total} ${data.tutor} models. Search to narrow. Applies to all questions.`
+      : `${data.total} matching ${data.tutor} models. Applies to all questions.`;
   } catch (error) {
     modelStatus.textContent = error.message;
     if (!state.model.current) fill(modelSelect, h('option', { value: '' }, 'Models unavailable'));
