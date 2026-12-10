@@ -45,5 +45,6 @@ def test_verdict_reads_the_opening_word_in_any_markup():
 
 
 def test_undecided_or_offlist_reply_is_no_verdict():
-    for reply in ("UNKNOWN. The sources do not say.", "", "Option C is right.", "E."):
+    for reply in ("UNKNOWN. The sources do not say.", "", "Option C is right.", "E.",
+                  "A summary could not be generated for your search query."):
         assert parse_verdict(reply, ["A", "B", "C", "D"]) is None

@@ -18,6 +18,7 @@ import hashlib
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -317,9 +318,12 @@ def preamble(choices: list[str]) -> str:
 
 
 def parse_verdict(text: str, choices: list[str]) -> str | None:
-    """The choice the reply opens with, or None for UNKNOWN, an empty reply, or anything else."""
-    first = text.split(maxsplit=1)[0] if text.strip() else ""
-    word = first.strip("*.,:;)(").upper()
+    """The choice the reply opens with, or None for UNKNOWN, an empty reply, or anything else.
+
+    The choice must stand alone: "A summary could not be generated" opens with the article "A".
+    """
+    opening = re.match(r"\W*(\w+)\b(?![ \t]+\w)", text)
+    word = opening[1].upper() if opening else ""
     return word if word in choices else None
 
 
@@ -334,7 +338,8 @@ def judge(gcp: Gcp, config: Config, claim: dict) -> dict:
     text = reply.get("answerText", "")
     sources = dict.fromkeys(config.relpath(ref["chunkInfo"]["documentMetadata"]["uri"])
                             for ref in reply.get("references", []) if "chunkInfo" in ref)
-    return {"verdict": parse_verdict(text, claim["choices"]), "reply": text, "sources": list(sources)}
+    verdict = None if reply.get("answerSkippedReasons") else parse_verdict(text, claim["choices"])
+    return {"verdict": verdict, "reply": text, "sources": list(sources)}
 
 
 def write_report(results: list[dict]) -> Path:
