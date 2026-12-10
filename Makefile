@@ -4,7 +4,7 @@ MARKED := 12.0.2
 VENDOR := app/static/vendor
 STAMP  := $(VENDOR)/.katex-$(KATEX)-marked-$(MARKED)
 
-.PHONY: run open free bank vendor test
+.PHONY: run open free bank vendor test ingest audit
 
 PORT ?= $(or $(PRACTICE_PORT),8251)
 
@@ -52,3 +52,11 @@ $(STAMP):
 
 test:
 	uv run --with sympy --with pytest python -m pytest -q
+
+# GCP grounding (grounding.toml): index course/sources/ in Agent Search, then answer every theory quiz
+# question from it and list where the answer key disagrees. Writes data/grounding/; bills Agent Search.
+ingest:
+	uv run python tools/grounding.py ingest
+
+audit:
+	uv run --with sympy python tools/grounding.py audit

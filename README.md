@@ -48,6 +48,24 @@ The tutor runs on the agent CLI you already use: omp, Claude Code (`claude`), Co
 | `PRACTICE_DATA` | `data/` | Where your progress is kept |
 | `PRACTICE_PUBLIC_HOSTS` | none | Comma-separated `host:port` names that an HTTPS proxy forwards here (`make run` sets it to this machine's ts.net name) |
 
+## Check quiz answers against your sources (optional, GCP)
+
+`make ingest` indexes `course/sources/` in Google Cloud Agent Search. `make audit` then asks Agent Search to answer every theory quiz question from your sources alone, without seeing the key, and lists each question where its answer differs from the key. The tests prove that each quiz has exactly one right option by code. The audit catches a different mistake: a key that your lectures contradict.
+
+- `make ingest` uploads new and changed files to the bucket `<project>-sources`, indexes them with the layout parser, and writes their parsed text with page numbers to `data/grounding/parsed/`. Unchanged files are not uploaded or parsed again.
+- `make audit` writes `data/grounding/audit.md`: the disagreements, each with the sources' answer, its one-sentence reason, and the files it drew on, then the questions the sources did not decide. A disagreement is a lead to check by hand, not a verdict. Results are cached until a question or a source changes.
+- A new project may generate 10 answers a minute, so the audit paces itself at that rate: about 7 minutes per 60 questions on the first run.
+
+These calls bill Agent Search: the layout parser per page, then one Enterprise search query with a generated answer per question. A "Trial credit for GenAI App Builder" covers them. The answers come from Gemini inside Agent Search, so nothing calls the Gemini API itself. Set up once, with your own project id and billing account:
+
+```sh
+gcloud projects create <project>
+gcloud billing projects link <project> --billing-account=<account>
+gcloud services enable discoveryengine.googleapis.com storage.googleapis.com --project <project>
+```
+
+Then set `project` in `grounding.toml`. The tools use your `gcloud` login. A new project can refuse calls with `USER_PROJECT_DENIED` for a few minutes while permissions propagate.
+
 ## How it keeps score
 
 - Every attempt records the strongest help you used on that question earlier in the same sitting: none, hint, chat, or revealed. A sitting is the last 12 hours.
