@@ -1,6 +1,7 @@
 """Behavior at the drill, quiz, and quick-pick helper boundaries."""
 
 import random
+import re
 from dataclasses import replace
 
 import pytest
@@ -115,6 +116,21 @@ def test_quickpick_empty_vector_set(register_pick):
     topic = register_pick(Topic("empty-basis", "Empty basis", "arithmetic", "", generate), ("basis",))
     problem = topic.generate(0)
     assert problem.check({"choice": "$\\varnothing$"}).correct
+
+
+def test_quickpick_shows_decimal_answers_as_typed(register_pick):
+    def generate(seed):
+        return make_problem(
+            "critical", seed, "Read the critical value for df = 28.",
+            [scalar_part("t", "$t$", "2.048")],
+            "2.048", "Two-tailed column, alpha .05.", {"t": "2.048"}, [], [{"t": "1.701"}],
+        )
+
+    topic = register_pick(Topic("critical", "Critical value", "arithmetic", "", generate), ("t",))
+    problem = topic.generate(0)
+    choices = problem.fields[0].choices
+    assert "$2.048$" in choices and all(re.fullmatch(r"\$-?\d+\.\d{3}\$", c) for c in choices)
+    assert problem.check({"choice": "$2.048$"}).correct
 
 
 def test_quickpick_requires_a_rejected_alternative(register_pick):

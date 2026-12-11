@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import re
 from collections.abc import Callable, Iterator, Sequence
+from decimal import ROUND_HALF_UP, Decimal
 
 import sympy
 from sympy import Symbol
@@ -15,12 +16,21 @@ from .drill import tex, tex_mat, tex_set, tex_vec, typed, typed_vec, typed_vecs
 from .quiz import mcq, quiz_topic
 
 
+def _decimal(raw: str, value) -> str | None:
+    """A value typed with a decimal point, shown the same way (2.048, not 256/125), to as many places as typed."""
+    places = max((len(digits) for digits in re.findall(r"\.(\d+)", raw)), default=0)
+    if not places or not value.is_Rational:
+        return None
+    exact = Decimal(int(value.p)) / Decimal(int(value.q))
+    return str(exact.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP))
+
+
 def _render(kind: str, raw: str) -> str:
     value = parse_field(kind, raw)
     if kind == "choice":
         return value
     if kind == "scalar":
-        return f"${tex(value)}$"
+        return f"${_decimal(raw, value) or tex(value)}$"
     if kind == "vector":
         return f"${tex_vec(value)}$"
     if kind == "matrix":
@@ -47,7 +57,7 @@ def _compact_scalar(raw: str) -> str:
         # Internal generator syntax only: retain large powers rather than printing 1,000 digits.
         expression = sympy.sympify(raw.replace("^", "**").replace("i", "I"), evaluate=False)
         return f"${sympy.latex(expression)}$"
-    return f"${tex(value)}$"
+    return f"${_decimal(raw, value) or tex(value)}$"
 
 
 def _perturb(kind: str, raw: str) -> Iterator[str]:
@@ -56,7 +66,7 @@ def _perturb(kind: str, raw: str) -> Iterator[str]:
         for delta in (1, -1, 2, -2, 3):
             # Preserve unevaluated large-power source syntax.
             yield f"({raw})+({delta})"
-        yield typed(-value)
+        yield f"-({raw})" if "." in raw else typed(-value)
     elif kind == "scalars":
         yield "none"
         for delta in (1, -1, 2, -2):
