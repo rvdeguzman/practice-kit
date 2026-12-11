@@ -18,12 +18,14 @@ Everything under `course/` belongs to the student's course. Everything else is t
 | `course/cheatsheet.typ`, `course/prep.typ` | Cheat sheet and shared Typst macros |
 | `course/bank/*.typ` | Written questions for **Proofs**, one group per file |
 | `course/drills/*.py` | Drill and quiz generators |
+| `course/puzzles/*.py` | Proof puzzles cut from posted solutions |
 | `course/slides/*.pdf` | Lecture notes and slides shown in **Resources** |
-| `course/sources/` | The student's raw files; the engine never reads them |
+| `course/sources/` | The student's raw files; the app never reads them, and `make ingest` uploads them to GCP |
 | `course/tests/` | Checks for course content; `make test` runs them |
-| `mech/` | Drill engine: problem contract, answer parsing, checker and quiz helpers |
+| `mech/` | Problem contract, answer parsing, checkers, quiz helpers, and the proof puzzle engine |
 | `bank/` | Builds `course/` Typst into `bank/build/` |
 | `app/` | Server, tutor, store, and the page |
+| `tools/grounding.py`, `grounding.toml` | Optional GCP Agent Search index of `course/sources/` and the quiz audit (`make ingest`, `make audit`) |
 
 ## Set up a new copy
 
@@ -50,6 +52,7 @@ The skills live in `.agents/skills/`, and `.claude/skills` links to the same fol
 | `.agents/skills/problem-bank/SKILL.md` | Write the written questions in `course/bank/` |
 | `.agents/skills/drill-generator/SKILL.md` | Write a drill topic with an exact checker |
 | `.agents/skills/quiz-generator/SKILL.md` | Write true/false and multiple-choice quiz topics |
+| `.agents/skills/proof-puzzle/SKILL.md` | Turn posted proofs into Arrange and Pick puzzles |
 
 ## Checks
 
@@ -57,4 +60,4 @@ The skills live in `.agents/skills/`, and `.claude/skills` links to the same fol
 - `make bank`: builds the bank, cheat sheet, and slides. It fails on a malformed record or an unknown pattern id.
 - `make run`: open the page and try what you changed.
 
-Run all three before you tell the student a change is done.
+Run all three before you tell the student a change is done. When `grounding.toml` names a project, also run `make audit` after you add or change quiz statements, and check each disagreement it lists in `data/grounding/audit.md`.

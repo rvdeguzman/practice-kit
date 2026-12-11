@@ -151,6 +151,51 @@ def test_quiz_choice_check_and_reveal(client):
     assert revealed == {"answer": "**True**", "solution": "An integer is even exactly when it is divisible by 2."}
 
 
+def test_arrange_puzzle_checks_each_slot_and_gives_the_tutor_the_tray(client, monkeypatch):
+    from functools import partial
+    from mech.tests._fixtures import PUZZLE as puzzle
+    from mech.puzzles.topics import arrange, pick
+
+    for mode, generate in (("arrange", arrange), ("pick", pick)):
+        key = f"{mode}-{puzzle.id}"
+        monkeypatch.setitem(TOPICS, key, Topic(key, puzzle.title, puzzle.pattern, puzzle.source, partial(generate, puzzle), kind="puzzle"))
+    catalog = client.get("/api/catalog")
+    assert {"arrange-F01", "pick-F01"} <= {topic["key"] for topic in catalog["topics"] if topic["kind"] == "puzzle"}
+    problem = client.post("/api/drill/new", {"topic": "arrange-F01", "seed": 3})
+    names = [field["name"] for field in problem["fields"]]
+    tray = problem["fields"][0]["choices"]
+    assert {field["kind"] for field in problem["fields"]} == {"slot"} and "answer" not in problem
+    lines = [line.text for line in puzzle.lines]
+    herring = next(text for text in tray if text not in lines)
+
+    wrong = client.post("/api/drill/check", {"id": problem["id"], "answers": dict(zip(names, [herring, *lines[1:]]))})
+    assert wrong["correct"] is False and [field["ok"] for field in wrong["fields"]] == [False, True, True, True]
+    context = client.app._context(client.app.question(problem["id"]))
+    assert all(text in context for text in tray) and "WRONG" in context
+
+    right = client.post("/api/drill/check", {"id": problem["id"], "answers": dict(zip(names, lines))})
+    assert right["correct"] is True and right["help_before"] == "none"
+    revealed = client.post("/api/reveal", {"id": problem["id"]})
+    assert revealed["answer"].startswith(f"1. {lines[0]}") and "Red herrings" in revealed["solution"]
+    assert client.get("/api/stats")["topics"]["arrange-F01"]["attempts"] == 2
+
+
+def test_pick_puzzle_check_and_reveal(client, monkeypatch):
+    from functools import partial
+    from mech.tests._fixtures import PUZZLE
+    from mech.puzzles.topics import pick
+
+    monkeypatch.setitem(TOPICS, "pick-F01", Topic("pick-F01", PUZZLE.title, PUZZLE.pattern, PUZZLE.source, partial(pick, PUZZLE), kind="puzzle"))
+    problem = client.post("/api/drill/new", {"topic": "pick-F01", "seed": 3})
+    field = problem["fields"][0]
+    correct = "\n\n".join(line.text for line in PUZZLE.lines)
+    wrong = next(option for option in field["choices"] if option != correct)
+    assert not client.post("/api/drill/check", {"id": problem["id"], "answers": {field["name"]: wrong}})["correct"]
+    assert client.post("/api/drill/check", {"id": problem["id"], "answers": {field["name"]: correct}})["correct"]
+    assert "single flawed line" in problem["prompt"]
+    assert "red herring" in client.post("/api/reveal", {"id": problem["id"]})["solution"]
+
+
 def test_quiz_sibling_keeps_the_statement_and_changes_the_numbers(client):
     for topic in ("zz-test-quiz", "zz-test-separate"):
         generate = TOPICS[topic].generate
@@ -575,3 +620,59 @@ def test_star_and_lists_hold_bank_and_drill_questions(client):
 
     after = client.post("/api/playlists/delete", {"playlist": weak})["playlists"]
     assert [p["name"] for p in after] == ["Starred"] and after[0]["items"] == ["A3-01-O"]
+
+
+def test_static_gzip_etag_and_head(client):
+    import gzip
+
+    def request(method="GET", headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", client.port, timeout=5)
+        connection.request(method, "/static/app.js", headers=headers or {})
+        response = connection.getresponse()
+        result = response.status, dict(response.getheaders()), response.read()
+        connection.close()
+        return result
+
+    status, plain_headers, plain = request()
+    assert status == 200 and plain == (STATIC / "app.js").read_bytes()
+    assert "Content-Encoding" not in plain_headers
+    status, headers, compressed = request(headers={"Accept-Encoding": "br, gzip;q=0.8"})
+    assert status == 200 and headers["Content-Encoding"] == "gzip"
+    assert gzip.decompress(compressed) == plain
+    assert headers["Vary"] == "Accept-Encoding"
+    assert headers["ETag"] != plain_headers["ETag"]
+    status, cached, body = request(headers={"Accept-Encoding": "gzip", "If-None-Match": headers["ETag"]})
+    assert status == 304 and body == b"" and cached["ETag"] == headers["ETag"]
+    assert cached["Vary"] == "Accept-Encoding"
+    status, identity, body = request(headers={"Accept-Encoding": "gzip;q=0"})
+    assert status == 200 and body == plain and "Content-Encoding" not in identity
+    status, head, body = request("HEAD", {"Accept-Encoding": "gzip"})
+    assert status == 200 and body == b""
+    assert head["Content-Encoding"] == "gzip" and int(head["Content-Length"]) == len(compressed)
+
+
+def test_static_etag_changes_after_rebuild(client, tmp_path, monkeypatch):
+    static = tmp_path / "static"
+    static.mkdir()
+    asset = static / "index.html"
+    asset.write_text("first version")
+    monkeypatch.setattr(client.app, "static_dir", static)
+
+    def fetch(etag=None):
+        connection = http.client.HTTPConnection("127.0.0.1", client.port, timeout=5)
+        headers = {"Accept-Encoding": "gzip"}
+        if etag:
+            headers["If-None-Match"] = etag
+        connection.request("GET", "/", headers=headers)
+        response = connection.getresponse()
+        result = response.status, response.getheader("ETag"), response.read()
+        connection.close()
+        return result
+
+    _, before, _ = fetch()
+    asset.write_text("second, rebuilt version")
+    status, after, body = fetch(before)
+    import gzip
+
+    assert status == 200 and after != before
+    assert gzip.decompress(body) == b"second, rebuilt version"

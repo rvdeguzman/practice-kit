@@ -10,7 +10,7 @@ You turn the student's files into the content the engine serves. Everything you 
 ## 1. Take stock
 
 1. List `course/sources/` and `course/slides/`. Ask the student for anything missing that changes the result: the syllabus or exam outline, past exams, and the instructor's posted solutions matter most.
-2. Classify every file: course outline, lecture notes or slides, assignment, assignment solution, past exam, past exam solution, textbook excerpt, other.
+2. Classify every file: course outline, lecture notes or slides, assignment, assignment solution, past exam, past exam solution, textbook excerpt, other. When `grounding.toml` names a project, run `make ingest` first. It writes each source's text with page numbers to `data/grounding/parsed/`, including scanned pages that have no text layer.
 3. Write `course/README.md`: the inventory, what each source feeds (`a3.pdf` -> `course/bank/assignment-3.typ`), and what is still to build. Keep it current. It is the next agent's starting point, and the engine never reads it.
 
 ## 2. Fill in `course/course.toml`
@@ -31,6 +31,7 @@ You turn the student's files into the content the engine serves. Everything you 
 1. Bank: use the `problem-bank` skill. Start with past exams and assignments that have posted solutions, then the rest of the assignments, then your own practice problems for patterns the sources cover thinly.
 2. Drills: use the `drill-generator` skill, one topic per computational pattern. A drill is worth building when the exam asks for a computation with an exact answer.
 3. Quizzes: use the `quiz-generator` skill for definitions, theorems, and true/false facts, and add a quick pick for each drill.
+4. Proof puzzles: use the `proof-puzzle` skill for proofs with posted solutions. Each puzzle supports arranging the proof's lines and picking the correct whole proof.
 
 Commit after each step with a message that names what you added.
 
@@ -40,9 +41,10 @@ Add `[[recommended]]` entries to `course/course.toml` for the drill topics to do
 
 ## 6. Verify
 
-1. Run `make test`. It checks every registered drill and quiz topic, plus any tests you put under `course/tests/`.
+1. Run `make test`. It checks every registered drill, quiz, and proof puzzle, plus any tests you put under `course/tests/`. Run `uv run --with sympy python -m mech.puzzles._check` after building the bank to check puzzle references and rendered math.
 2. Run `make bank`. It rebuilds the bank, cheat sheet, and slides, and fails on a malformed record or an unknown pattern id.
 3. Run `make run`, open http://127.0.0.1:8251/, and look at each mode: a drill from each topic, the quiz scopes, a bank question with its reveal, and the cheat sheet in Resources.
+4. When `grounding.toml` names a project, run `make audit` and read `data/grounding/audit.md`. For each disagreement, open the files it cites and decide who is right. Fix the quiz when the sources contradict its key. Leave it when the answer misread the question or the course defines the term differently from the textbook.
 
 ## Rules
 

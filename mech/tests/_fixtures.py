@@ -10,6 +10,7 @@ from mech.drill import (
     multiset_part, scalar_part, typed_mat, typed_vec,
 )
 from mech.quiz import mcq, pick_family, scale, true_false
+from mech.puzzles import any_order, herring, line, puzzle
 
 
 def drill(seed):
@@ -63,3 +64,18 @@ def quiz(seed):
 DRILL = Topic("engine-fixture-drill", "Engine fixture drill", "arithmetic", "Example source", drill)
 QUIZ = Topic("engine-fixture-quiz", "Engine fixture quiz", "arithmetic", "Example source", quiz,
              kind="quiz", separate=True)
+
+
+PUZZLE = puzzle(
+    "F01", "Even integers", "P01", "If $n$ is even, prove that $n+2$ and $-n$ are even.",
+    line("Write $n=2k$ for an integer $k$.",
+         herring("Write $n=2k+1$ for an integer $k$.", "This describes an odd integer, not an even one.")),
+    any_order(
+        line("Then $n+2=2(k+1)$.",
+             herring("Then $n+2=2k+1$.", "Adding two to $2k$ gives $2k+2$, not $2k+1$.")),
+        line("Also $-n=2(-k)$.",
+             herring("Also $-n=2k$.", "Negating $2k$ changes its sign.")),
+    ),
+    line("Since $k+1$ and $-k$ are integers, both results are even."),
+    source="Engine Q1",
+)

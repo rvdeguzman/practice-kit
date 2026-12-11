@@ -19,9 +19,10 @@ The agent follows `AGENTS.md` to install the tools and check the app. Then it fo
 
 - **Drill** generates a fresh computational problem each time and checks your answer exactly with SymPy. **Recommended** lists the topics to do first, in order, each with its reason and your record (`cold/tries`). **All topics** lists every topic.
 - **Quiz** is an endless stream of multiple-choice and true/false questions, with the right answer decided by code. Pick **Theory only (no computation)**, **Mixed**, one pattern, or a separate pool such as your assignments' true/false parts. Keys `1` to `4` answer, Space or Enter moves on, and `?` asks the tutor. A miss brings the same statement back with new numbers after 3 questions and again after 8.
+- **Proof puzzles** (`⇅`) turns posted solutions into two games. **Arrange** puts shuffled proof lines into numbered slots, leaving red herrings in the tray. Drag a line, or tap it and a slot. Check marks each line as right, misplaced, or a red herring; independent steps may swap. **Pick** offers four whole proofs, three with one flawed line. Reveal explains each mistake. Open one proof or a random stream, and track cold and helped passes separately for each proof.
 - **Proofs** serves written questions. Write the argument, or photograph your paper, and the tutor reviews it at your grader's strictness. Where the instructor posted a solution, that solution is the standard. Questions with parts (a), (b) get one answer box per part, True/False or Yes/No buttons where the question asks for them, and per-part hints and checks.
 - **Tutor chat** follows the question you last worked on. It gives one hint at a time and keeps the answer back until you reveal it. It also knows the whole cheat sheet, and every §N it writes links to that section.
-- **Resources** (`§`) shows the cheat sheet, whole and one section at a time, and your lecture PDFs. A pattern tag under a question opens its cheat-sheet section beside the question.
+- **Resources** (`§`) shows the cheat sheet, whole and one section at a time, and your lecture PDFs. A pattern tag under a question opens its cheat-sheet section beside the question. Use **− 100% +**, Cmd or Ctrl with **+**, **−**, or **0**, a trackpad pinch, or Cmd or Ctrl with scroll to zoom pages inside the tab from 50% to 400%. **100%** fits the pane again.
 - **Saved** keeps starred questions and lists of your own.
 
 ## Run
@@ -48,6 +49,24 @@ The tutor runs on the agent CLI you already use: omp, Claude Code (`claude`), Co
 | `PRACTICE_DATA` | `data/` | Where your progress is kept |
 | `PRACTICE_PUBLIC_HOSTS` | none | Comma-separated `host:port` names that an HTTPS proxy forwards here (`make run` sets it to this machine's ts.net name) |
 
+## Check quiz answers against your sources (optional, GCP)
+
+`make ingest` indexes `course/sources/` in Google Cloud Agent Search. `make audit` then asks Agent Search to answer every theory quiz question from your sources alone, without seeing the key, and lists each question where its answer differs from the key. The tests prove that each quiz has exactly one right option by code. The audit catches a different mistake: a key that your lectures contradict.
+
+- `make ingest` uploads new and changed files to the bucket `<project>-sources`, indexes them with the layout parser, and writes their parsed text with page numbers to `data/grounding/parsed/`. Unchanged files are not uploaded or parsed again.
+- `make audit` writes `data/grounding/audit.md`: the disagreements, each with the sources' answer, its one-sentence reason, and the files it drew on, then the questions the sources did not decide. A disagreement is a lead to check by hand, not a verdict. Results are cached until a question or a source changes.
+- A new project may generate 10 answers a minute, so the audit paces itself at that rate: about 7 minutes per 60 questions on the first run.
+
+These calls bill Agent Search: the layout parser per page, then one Enterprise search query with a generated answer per question. A "Trial credit for GenAI App Builder" covers them. The answers come from Gemini inside Agent Search, so nothing calls the Gemini API itself. Set up once, with your own project id and billing account:
+
+```sh
+gcloud projects create <project>
+gcloud billing projects link <project> --billing-account=<account>
+gcloud services enable discoveryengine.googleapis.com storage.googleapis.com --project <project>
+```
+
+Then set `project` in `grounding.toml`. The tools use your `gcloud` login. A new project can refuse calls with `USER_PROJECT_DENIED` for a few minutes while permissions propagate.
+
 ## How it keeps score
 
 - Every attempt records the strongest help you used on that question earlier in the same sitting: none, hint, chat, or revealed. A sitting is the last 12 hours.
@@ -59,8 +78,8 @@ The tutor runs on the agent CLI you already use: omp, Claude Code (`claude`), Co
 
 | Path | What |
 |---|---|
-| `course/` | Your course: settings, cheat sheet, bank, drills, slides, and source files |
-| `mech/` | Drill engine: problem contract, answer parsing, checker and quiz helpers |
+| `course/` | Your course: settings, cheat sheet, bank, drills, proof puzzles, slides, and source files |
+| `mech/` | Problem contract, answer parsing, checkers, quiz helpers, and proof puzzle engine |
 | `bank/` | Builds the Typst bank, cheat sheet, and slides into `bank/build/` |
 | `app/` | HTTP server, tutor client, SQLite store, and the page |
 | `data/` | Your progress, photos, and tutor threads |

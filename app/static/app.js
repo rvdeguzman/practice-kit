@@ -240,7 +240,7 @@ const bankById = () => new Map(state.catalog.bank.map((item) => [item.id, item])
 // Explorer: Drill, Proofs, Saved and Resources, one at a time in the sidebar
 // ---------------------------------------------------------------------------------------
 
-const NAV_TITLES = { drill: 'Drill', quiz: 'Quiz', bank: 'Proofs', lists: 'Saved', res: 'Resources' };
+const NAV_TITLES = { drill: 'Drill', quiz: 'Quiz', puzzle: 'Proof puzzles', bank: 'Proofs', lists: 'Saved', res: 'Resources' };
 
 function setView(view) {
   state.view = view;
@@ -325,6 +325,60 @@ function renderQuiz() {
           record.attempts ? `${Math.round(100 * record.passes / record.attempts)}% · ${record.attempts}` : 'new')));
     }))
     : h('p', { class: 'note' }, 'Build quiz topics in course/drills/ to start quizzing.'));
+}
+
+// Proof puzzles: the two shuffled streams, then each proof by assignment with Arrange (the row)
+// and Pick (☰).  `lectures` holds the source, e.g. "A1 Q2(b)" or "Midterm Q2".
+function renderPuzzles() {
+  const topics = puzzleTopics();
+  // Done = passed at least once: ✓ cold (right on the first try, no help) beats ✓ helped;
+  // tried without a pass is ✗.  The tooltip keeps the counts.
+  const status = (key) => {
+    const { attempts = 0, passes = 0, independent = 0 } = state.drillRecord[key] ?? {};
+    const title = `${passes} right, ${independent} cold, of ${attempts} tries`;
+    if (independent) return { cls: 'passed-independent', label: '✓ cold', done: true, title };
+    if (passes) return { cls: 'passed-helped', label: '✓ helped', done: true, title };
+    if (attempts) return { cls: 'failed', label: '✗ not yet', done: false, title };
+    return { cls: '', label: '', done: false, title: 'not tried' };
+  };
+  const badgeFor = (key) => {
+    const { cls, label, title } = status(key);
+    return label ? h('span', { class: `badge ${cls}`, title }, label) : h('span', { class: 'meta' }, 'new');
+  };
+  const doneCount = (keys) => h('span', { class: 'meta' }, `${keys.filter((key) => status(key).done).length}/${keys.length} done`);
+  const arrange = topics.filter((topic) => puzzleMode(topic.key) === 'arrange')
+    .sort((a, b) => a.lectures.localeCompare(b.lectures, undefined, { numeric: true }) || a.title.localeCompare(b.title));
+  const groups = new Map();
+  for (const topic of arrange) {
+    const name = topic.lectures.split(' ')[0];
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(topic);
+  }
+  const list = $('#puzzle-list');
+  const folded = new Set([...list.querySelectorAll('details:not([open])')].map((group) => group.dataset.group));
+  fill(list, topics.length
+    ? [
+      h('ul', { class: 'list' }, Object.entries(PUZZLE_MODES).map(([mode, name]) =>
+        h('li', {}, docItem(`puzzle/${mode}`, { title: `${name}: a random proof each time` },
+          h('span', { class: 'title' }, `${name} · all`),
+          doneCount(topics.filter((topic) => puzzleMode(topic.key) === mode).map((topic) => topic.key)))))),
+      ...[...groups].map(([name, items]) => h('details', { open: !folded.has(name), 'data-group': name },
+        h('summary', {}, name, doneCount(items.map((topic) => topic.key))),
+        h('ul', { class: 'list' }, items.map((topic) => {
+          const pick = `pick-${topic.key.slice('arrange-'.length)}`;
+          return h('li', { class: 'puzzle-row' },
+            docItem(`puzzle/${topic.key}`, { title: `Arrange: ${topic.title}` },
+              h('span', { class: 'title' }, topic.title),
+              h('span', { class: 'meta' }, topic.lectures.split(' ').slice(1).join(' ')),
+              badgeFor(topic.key)),
+            docItem(`puzzle/${pick}`, {
+              title: `Pick the correct proof: ${topic.title} (${status(pick).label || 'new'})`,
+              class: `item pick${status(pick).done ? ' done' : ''}`,
+              'aria-label': `Pick: ${topic.title}`,
+            }, status(pick).done ? '☰✓' : '☰'));
+        })))),
+    ]
+    : h('p', { class: 'note' }, 'No proof puzzles are registered.'));
 }
 
 function renderFilters() {
@@ -478,6 +532,7 @@ function renderLists() {
 function renderExplorer() {
   renderTopics();
   renderQuiz();
+  renderPuzzles();
   renderBank();
   renderLists();
   renderResources();
@@ -500,6 +555,7 @@ async function loadStats() {
   state.drillRecord = topics;
   renderTopics();
   renderQuiz();
+  renderPuzzles();
   $('#stats-body').replaceChildren(
     ...patterns.map((row) =>
       h('tr', { class: row.attempts ? '' : 'idle' },
@@ -985,11 +1041,21 @@ async function newQuizQuestion(scope) {
   return api('/api/drill/new', { topic: topic.key });
 }
 
-function quizView(initial, scope = null) {
+// A stream feeds a tab one question after another: { title, next() -> question, nextLabel, repeats }.
+// `repeats` brings a missed question back with new numbers (a new shuffle) after 3 and 8 more.
+const quizStream = (scope) => ({
+  title: `Quiz · ${scope === 'all' ? 'Mixed' : quizScopeName(state.catalog, scope)}`,
+  next: () => newQuizQuestion(scope),
+  nextLabel: 'Next question',
+  repeats: true,
+});
+
+// One multiple-choice card at a time; without a stream, Next retries the same question.
+function quizView(initial, stream = null) {
   const element = h('div', { class: 'view question quiz' });
   const view = {
     kind: 'quiz', qid: initial.id, topic: initial.topic, icon: '?', list: null, element,
-    title: scope ? `Quiz · ${scope === 'all' ? 'Mixed' : quizScopeName(state.catalog, scope)}` : state.catalog.topics.find((topic) => topic.key === initial.topic).title,
+    title: stream ? stream.title : state.catalog.topics.find((topic) => topic.key === initial.topic).title,
   };
   const session = { answered: 0, right: 0, streak: 0, seconds: [], queue: [] };
   const tally = h('div', { class: 'quiz-tally meta', 'aria-live': 'polite' });
@@ -1039,7 +1105,7 @@ function quizView(initial, scope = null) {
       session.right += Number(verdict.correct);
       session.streak = verdict.correct ? session.streak + 1 : 0;
       session.seconds.push(seconds);
-      if (scope) {
+      if (stream?.repeats) {
         const delays = !verdict.correct ? [3, 8] : seconds > 15 ? [8] : [];
         for (const delay of delays) session.queue.push({ id: current.id, due: session.answered + delay });
       }
@@ -1076,12 +1142,12 @@ function quizView(initial, scope = null) {
     try {
       const repeat = session.queue.filter((entry) => entry.due <= session.answered).sort((a, b) => a.due - b.due)[0];
       let data;
-      if (!scope) data = current;
+      if (!stream) data = current;
       else if (repeat) {
         const cut = repeat.id.lastIndexOf('-');
         data = await api('/api/drill/new', { topic: repeat.id.slice(0, cut), sibling_of: Number(repeat.id.slice(cut + 1)) });
         session.queue.splice(session.queue.indexOf(repeat), 1);
-      } else data = await newQuizQuestion(scope);
+      } else data = await stream.next();
       show(data);
       if (activeView() === view) syncActive();
       saveWorkspace();
@@ -1111,7 +1177,7 @@ function quizView(initial, scope = null) {
     renderMarkdown(prompt, data.prompt);
     buttons = options.map((option, index) => {
       const label = h('span', { class: 'quiz-option-text' });
-      renderMarkdown(label, option, { inline: true });
+      renderMarkdown(label, option, { inline: !option.includes('\n') });
       return h('button', {
         type: 'button', class: 'quiz-option', 'aria-pressed': 'false',
         onclick: () => submit(index),
@@ -1119,7 +1185,7 @@ function quizView(initial, scope = null) {
     });
     explanation = h('div', { class: 'card revealed quiz-why', hidden: true, 'aria-live': 'polite' });
     next = h('button', { type: 'button', class: 'primary', hidden: true, onclick: advance },
-      scope ? 'Next question · Space / Enter' : 'Retry same question');
+      stream ? `${stream.nextLabel} · Space / Enter` : 'Retry same question');
     const help = h('button', {
       type: 'button', class: 'ghost',
       onclick: () => {
@@ -1154,6 +1220,275 @@ function quizView(initial, scope = null) {
   };
   paintTally();
   fill(element, tally, card);
+  show(initial);
+  return view;
+}
+
+// ---------------------------------------------------------------------------------------
+// Proof puzzles: Arrange (put the proof's lines in order, red herrings in the tray) and Pick
+// (a quiz card whose options are whole proofs).  Topics are arrange-<id> and pick-<id>.
+// ---------------------------------------------------------------------------------------
+
+const puzzleTopics = () => state.catalog.topics.filter((topic) => topic.kind === 'puzzle');
+const puzzleMode = (key) => (key.startsWith('arrange') ? 'arrange' : 'pick');
+const PUZZLE_MODES = { arrange: 'Arrange the proof', pick: 'Pick the correct proof' };
+
+// `scope` is a mode (every puzzle, random order) or one topic key (that puzzle, reshuffled).
+function puzzleStream(scope) {
+  const topics = puzzleTopics().filter((topic) => (scope in PUZZLE_MODES ? puzzleMode(topic.key) === scope : topic.key === scope));
+  if (!topics.length) throw new Error(`No proof puzzle "${scope}".`);
+  const one = !(scope in PUZZLE_MODES);
+  let last = null;
+  return {
+    title: one ? `${puzzleMode(scope) === 'arrange' ? 'Arrange' : 'Pick'} · ${topics[0].lectures}` : `${PUZZLE_MODES[scope]} · all`,
+    next: () => {
+      const others = topics.length > 1 ? topics.filter((topic) => topic.key !== last) : topics;
+      last = others[Math.floor(Math.random() * others.length)].key;
+      return api('/api/drill/new', { topic: last });
+    },
+    nextLabel: one ? 'Shuffle again' : 'Next proof',
+    repeats: true,
+  };
+}
+
+async function openPuzzleStream(scope) {
+  const stream = puzzleStream(scope);
+  const data = await stream.next();
+  return puzzleMode(data.topic) === 'arrange' ? arrangeView(data, stream) : quizView(data, stream);
+}
+
+// Arrange: numbered slots and a tray.  Drag a piece onto a slot, or tap a piece and then a slot
+// (works on a phone).  Dropping on a filled slot swaps; tapping the tray, or double-clicking a
+// placed piece, sends it back.  Check grades each slot; Next deals a new shuffle or puzzle.
+function arrangeView(initial, stream = null) {
+  const element = h('div', { class: 'view question puzzle' });
+  const topicOf = (data) => state.catalog.topics.find((topic) => topic.key === data.topic);
+  const view = {
+    kind: 'puzzle', qid: initial.id, topic: initial.topic, icon: '⇅', list: null, element,
+    title: stream ? stream.title : `Arrange · ${topicOf(initial).lectures}`,
+  };
+  const card = h('div');
+  let current;
+  let pieces; // tray text by index, rendered once
+  let placed; // slot -> piece index or null
+  let marks; // slot -> { ok, message } after a check, until something moves
+  let selected = null; // piece index picked up by a tap
+  let dragging = null;
+  let pending = false;
+  let board;
+  let tray;
+  let banner;
+  let revealed;
+
+  const pieceNode = (index, slot) => {
+    const node = h('div', {
+      class: `piece${selected === index ? ' selected' : ''}`,
+      draggable: true,
+      tabindex: 0,
+      role: 'button',
+      'aria-pressed': String(selected === index),
+      ondragstart: (event) => {
+        dragging = index;
+        event.dataTransfer.setData('text/plain', '');
+        event.dataTransfer.effectAllowed = 'move';
+      },
+      ondragend: () => { dragging = null; },
+      onclick: (event) => {
+        event.stopPropagation();
+        if (slot != null && selected != null && selected !== index) place(selected, slot);
+        else select(selected === index ? null : index);
+      },
+      ondblclick: (event) => {
+        event.stopPropagation();
+        if (slot != null) unplace(index);
+      },
+      onkeydown: (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          event.stopPropagation();
+          node.click();
+        }
+      },
+    });
+    node.innerHTML = pieces[index];
+    return node;
+  };
+
+  const dropTarget = (onDrop) => ({
+    ondragover: (event) => {
+      if (dragging == null) return;
+      event.preventDefault();
+      event.currentTarget.classList.add('over');
+    },
+    ondragleave: (event) => event.currentTarget.classList.remove('over'),
+    ondrop: (event) => {
+      if (dragging == null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.classList.remove('over');
+      onDrop(dragging);
+      dragging = null;
+    },
+  });
+
+  const paint = () => {
+    fill(board, placed.map((index, slot) => {
+      const mark = marks[slot];
+      return h('li', {
+        class: `slot${index == null ? ' vacant' : ''}${mark ? (mark.ok ? ' ok' : ' bad') : ''}`,
+        onclick: () => { if (selected != null) place(selected, slot); },
+        ...dropTarget((piece) => place(piece, slot)),
+      },
+        h('span', { class: 'slot-number' }, String(slot + 1)),
+        index == null ? h('span', { class: 'slot-hint' }, selected != null ? 'Tap to put the piece here' : 'Drop a line here') : pieceNode(index, slot),
+        mark && !mark.ok ? h('span', { class: 'slot-verdict' }, `✗ ${mark.message}`) : null);
+    }));
+    const loose = pieces.map((_, index) => index).filter((index) => !placed.includes(index));
+    fill(tray, loose.length ? loose.map((index) => pieceNode(index, null)) : h('p', { class: 'meta' }, 'Every piece is placed.'));
+  };
+
+  const moved = () => {
+    marks = placed.map(() => null);
+    selected = null;
+    banner.hidden = true;
+    paint();
+  };
+  const select = (index) => {
+    selected = index;
+    paint();
+  };
+  const place = (index, slot) => {
+    const from = placed.indexOf(index);
+    const occupant = placed[slot];
+    placed[slot] = index;
+    if (from >= 0 && from !== slot) placed[from] = occupant; // swap; otherwise the occupant goes back to the tray
+    moved();
+  };
+  const unplace = (index) => {
+    const slot = placed.indexOf(index);
+    if (slot >= 0) placed[slot] = null;
+    moved();
+  };
+
+  const reveal = async () => {
+    try {
+      const { answer, solution } = await api('/api/reveal', { id: current.id });
+      const answerBox = h('div');
+      const solutionBox = h('div');
+      renderMarkdown(answerBox, answer);
+      renderMarkdown(solutionBox, solution);
+      fill(revealed, h('h3', {}, 'The proof'), answerBox, solutionBox);
+      revealed.hidden = false;
+    } catch (error) {
+      toast(error.message);
+    }
+  };
+
+  const check = async () => {
+    if (pending) return;
+    const empty = placed.map((index, slot) => (index == null ? slot + 1 : null)).filter(Boolean);
+    if (empty.length) {
+      toast(`Fill every line first; empty: ${empty.join(', ')}.`);
+      return;
+    }
+    pending = true;
+    try {
+      const answers = Object.fromEntries(current.fields.map((field, slot) => [field.name, current.fields[0].choices[placed[slot]]]));
+      const verdict = await api('/api/drill/check', { id: current.id, answers });
+      pin(view.uri);
+      const results = new Map(verdict.fields.map((result) => [result.name, result]));
+      marks = current.fields.map((field) => results.get(field.name) ?? null);
+      const right = marks.filter((mark) => mark?.ok).length;
+      const helped = verdict.help_before === 'none' ? '' : ` (after help: ${verdict.help_before})`;
+      banner.className = verdict.correct ? 'banner ok' : 'banner bad';
+      fill(banner,
+        h('strong', {}, verdict.correct ? `Correct${helped}.` : `${right} of ${marks.length} lines right.`),
+        verdict.correct ? null : ' Fix the marked lines and check again, or ask the tutor.',
+        verdict.parse_errors.length ? h('ul', {}, verdict.parse_errors.map((error) => h('li', {}, error))) : null);
+      banner.hidden = false;
+      selected = null;
+      paint();
+      loadStats().catch(() => {});
+      if (verdict.correct) await reveal();
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      pending = false;
+    }
+  };
+
+  const advance = async () => {
+    if (pending) return;
+    pending = true;
+    try {
+      show(stream ? await stream.next() : await api('/api/drill/new', { topic: current.topic }));
+      if (activeView() === view) syncActive();
+      saveWorkspace();
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      pending = false;
+    }
+  };
+
+  const show = (data) => {
+    current = data;
+    view.qid = data.id;
+    view.topic = data.topic;
+    const scratch = h('div');
+    pieces = data.fields[0].choices.map((text) => {
+      renderMarkdown(scratch, text, { inline: true });
+      return scratch.innerHTML;
+    });
+    placed = data.fields.map(() => null);
+    marks = data.fields.map(() => null);
+    selected = null;
+    const topic = topicOf(data);
+    const prompt = h('div', { class: 'card prompt' });
+    renderMarkdown(prompt, data.prompt);
+    board = h('ol', { class: 'slots', 'aria-label': 'The proof, line by line' });
+    tray = h('div', {
+      class: 'tray',
+      'aria-label': 'Pieces not yet placed',
+      onclick: () => { if (selected != null && placed.includes(selected)) unplace(selected); },
+      ...dropTarget(unplace),
+    });
+    banner = h('div', { class: 'banner', hidden: true, 'aria-live': 'polite' });
+    revealed = h('div', { class: 'card revealed', hidden: true });
+    fill(card,
+      questionHeader(view, topic.title, [patternTag(topic.pattern), topic.lectures], h('span', { class: 'meta' }, `#${data.id}`)),
+      prompt,
+      board,
+      banner,
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: 'primary', onclick: check }, 'Check'),
+        h('button', { type: 'button', onclick: () => { placed = placed.map(() => null); moved(); } }, 'Clear'),
+        h('button', { type: 'button', onclick: advance }, stream?.nextLabel ?? 'Shuffle again'),
+        h('span', { class: 'grow' }),
+        h('button', {
+          type: 'button', class: 'ghost',
+          onclick: () => {
+            bindChat(view.qid);
+            setCollapsed('chat', false);
+            chatInput.focus();
+          },
+        }, 'Ask tutor · ?'),
+        h('button', { type: 'button', class: 'ghost', onclick: reveal }, 'Reveal')),
+      revealed,
+      h('h3', { class: 'tray-title' }, 'Pieces', h('span', { class: 'meta' }, ' · some are red herrings')),
+      tray);
+    paint();
+    element.scrollTop = 0;
+  };
+  view.keydown = (event) => {
+    if (event.key === '?') {
+      event.preventDefault();
+      bindChat(view.qid);
+      setCollapsed('chat', false);
+      chatInput.focus();
+    } else if (event.key === 'Escape' && selected != null) select(null);
+  };
+  fill(element, card);
   show(initial);
   return view;
 }
@@ -1599,6 +1934,8 @@ function linkSections(element) {
   }
 }
 
+const ZOOM_STEPS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+
 function resourceView(doc) {
   const element = h('div', { class: 'view resource' });
   const view = { kind: 'res', title: doc.title, tooltip: `${doc.title}${doc.detail ? ` · ${doc.detail}` : ''}`, icon: resIcon(doc.id), element };
@@ -1618,14 +1955,59 @@ function resourceView(doc) {
       inside.map((other) => h('option', { value: other.first }, other.title)))
     : null;
   const pdfLink = h('a', { class: 'pdf-link', target: '_blank', rel: 'noopener', title: 'Open the PDF at this page in a new browser tab' }, 'PDF ↗');
+  const zoomLabel = h('button', { type: 'button', class: 'ghost', title: 'Fit the width (⌘0)', onclick: () => view.zoom(0) }, '100%');
   const head = h('header', { class: 'res-head' },
     h('span', { class: 'icon' }, view.icon),
     h('strong', {}, doc.title),
     doc.detail ? h('span', { class: 'meta' }, doc.detail) : null,
     h('span', { class: 'grow' }),
     jump,
+    h('span', { class: 'zoom' },
+      h('button', { type: 'button', class: 'ghost', title: 'Zoom out (⌘−)', 'aria-label': 'Zoom out', onclick: () => view.zoom(-1) }, '−'),
+      zoomLabel,
+      h('button', { type: 'button', class: 'ghost', title: 'Zoom in (⌘+, or pinch)', 'aria-label': 'Zoom in', onclick: () => view.zoom(1) }, '+')),
     pdfLink);
   fill(element, head, pages);
+
+  // Zoom scales the pages inside the tab, not the browser window; 1 fits the pane (at most 980px).
+  // The point under `anchor` (pane coordinates; default its centre) stays where it is.
+  let zoom = 1;
+  const setZoom = (next, anchor = { x: element.clientWidth / 2, y: element.clientHeight / 2 }) => {
+    next = Math.min(ZOOM_STEPS.at(-1), Math.max(ZOOM_STEPS[0], next));
+    if (next === zoom) return;
+    const ratio = next / zoom;
+    const x = element.scrollLeft + anchor.x;
+    const y = element.scrollTop + anchor.y - head.offsetHeight;
+    zoom = next;
+    pages.style.setProperty('--zoom', String(zoom));
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    element.scrollLeft = x * ratio - anchor.x;
+    element.scrollTop = y * ratio - anchor.y + head.offsetHeight;
+  };
+  // step: +1 or -1 moves to the next zoom step, 0 fits the width again.
+  view.zoom = (step) => setZoom(step === 0 ? 1
+    : step > 0 ? ZOOM_STEPS.find((z) => z > zoom + 1e-3) ?? zoom
+      : ZOOM_STEPS.findLast((z) => z < zoom - 1e-3) ?? zoom);
+  const pointer = (event) => {
+    const box = element.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  };
+  // Trackpad pinch arrives as ctrl+wheel in Chrome and Firefox, ⌘+wheel zooms with a mouse,
+  // and Safari sends gesture events instead.
+  element.addEventListener('wheel', (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setZoom(zoom * Math.exp(-event.deltaY * 0.01), pointer(event));
+  }, { passive: false });
+  let pinchStart = 1;
+  element.addEventListener('gesturestart', (event) => {
+    event.preventDefault();
+    pinchStart = zoom;
+  });
+  element.addEventListener('gesturechange', (event) => {
+    event.preventDefault();
+    setZoom(pinchStart * event.scale, pointer(event));
+  });
 
   // Scroll so PDF page `page` sits under the header.
   const showPage = (page) => {
@@ -1668,9 +2050,12 @@ const LOADERS = {
   drill: async (id, data) => {
     const cut = id.lastIndexOf('-');
     const question = data ?? await api('/api/drill/new', { topic: id.slice(0, cut), seed: Number(id.slice(cut + 1)) });
-    return state.catalog.topics.find((topic) => topic.key === question.topic)?.kind === 'quiz' ? quizView(question) : drillView(question);
+    const kind = state.catalog.topics.find((topic) => topic.key === question.topic)?.kind;
+    if (kind === 'puzzle') return puzzleMode(question.topic) === 'arrange' ? arrangeView(question) : quizView(question);
+    return kind === 'quiz' ? quizView(question) : drillView(question);
   },
-  quiz: async (scope) => quizView(await newQuizQuestion(scope), scope),
+  quiz: async (scope) => quizView(await newQuizQuestion(scope), quizStream(scope)),
+  puzzle: openPuzzleStream,
   bank: async (id) => bankView(await api(`/api/bank/item?id=${encodeURIComponent(id)}`)),
   res: async (id) => {
     const doc = state.docs.get(id);
@@ -2180,8 +2565,17 @@ for (const button of document.querySelectorAll('#quick button')) {
     }
   });
 }
+// ⌘/Ctrl with + − 0 zooms a resource tab's pages instead of the whole window.
+const ZOOM_KEYS = { '=': 1, '+': 1, '-': -1, '_': -1, '0': 0 };
 document.addEventListener('keydown', (event) => {
-  if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.defaultPrevented) return;
+  const view = activeView();
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && view?.zoom && event.key in ZOOM_KEYS) {
+    event.preventDefault();
+    view.zoom(ZOOM_KEYS[event.key]);
+    return;
+  }
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
   const focus = document.activeElement;
   if (focus?.matches('input, textarea, select') || focus?.isContentEditable) return;
   activeView()?.keydown?.(event);

@@ -19,7 +19,9 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import collections
 import functools
+import gzip
 import hashlib
 import json
 import os
@@ -46,6 +48,7 @@ if str(ROOT) not in sys.path:
 
 import mech  # noqa: E402,F401
 import course.drills  # noqa: E402,F401  course modules register their topics
+import course.puzzles  # noqa: E402,F401
 from mech.core import TOPICS, Problem  # noqa: E402
 from mech.quiz import sibling_seed  # noqa: E402
 
@@ -70,6 +73,35 @@ CONTENT_TYPES = {
     ".jpeg": "image/jpeg",
     ".pdf": "application/pdf",
 }
+GZIP_TYPES = (".html", ".js", ".css", ".svg")
+
+
+@functools.lru_cache(maxsize=64)
+def _gzipped(path: Path, mtime_ns: int) -> bytes:
+    """The gzip of a file at one version; `mtime_ns` is part of the key so a rebuild misses the cache."""
+    return gzip.compress(path.read_bytes(), compresslevel=6, mtime=0)
+
+
+def _encoded(path: Path, mtime_ns: int, accepts_gzip: bool) -> tuple[bytes, bool]:
+    """The bytes to send for `path`, and whether they are gzipped."""
+    if accepts_gzip and path.suffix in GZIP_TYPES:
+        return _gzipped(path, mtime_ns), True
+    return path.read_bytes(), False
+
+
+def _accepts_gzip(value: str) -> bool:
+    for encoding in value.split(","):
+        coding, *parameters = encoding.strip().lower().split(";")
+        if coding.strip() != "gzip":
+            continue
+        quality = next((part.split("=", 1)[1].strip() for part in parameters if part.strip().startswith("q=")), "1")
+        try:
+            return 0 < float(quality) <= 1
+        except ValueError:
+            return False
+    return False
+
+
 CANNED_MESSAGE = {
     "hint": "Hint, please.",
     "review": "Where did I go wrong?",
@@ -661,6 +693,8 @@ class App:
             problem = question.problem
             topic = TOPICS[problem.topic]
             fields = "\n".join(f"- {f.name} ({f.kind}): {f.label}" for f in problem.fields)
+            for choices in dict.fromkeys(f.choices for f in problem.fields if f.choices):
+                fields += "\n\nOptions, shown to the student in random order:\n\n" + "\n\n---\n\n".join(choices)
             context = tutoring.QuestionContext(
                 title=topic.title,
                 patterns=(topic.pattern,),
@@ -804,6 +838,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         self._dispatch("GET")
 
+    def do_HEAD(self) -> None:
+        self._dispatch("HEAD")
+
     def do_POST(self) -> None:
         self._dispatch("POST")
 
@@ -822,7 +859,7 @@ class Handler(BaseHTTPRequestHandler):
                 if route is None:
                     raise ApiError(404, "no such endpoint")
                 route(self, query)
-            elif method == "GET":
+            elif method in {"GET", "HEAD"}:
                 self._static(url.path, query)
             else:
                 raise ApiError(405, "method not allowed")
@@ -840,14 +877,17 @@ class Handler(BaseHTTPRequestHandler):
 
     # replies --------------------------------------------------------------------------
 
-    def _send(self, status: int, content_type: str, data: bytes, cache: str = "no-store") -> None:
+    def _send(self, status: int, content_type: str, data: bytes, cache: str = "no-store", headers: dict[str, str] | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     def _json(self, payload: object, status: int = 200) -> None:
         self._send(status, "application/json", json.dumps(payload).encode())
@@ -868,12 +908,31 @@ class Handler(BaseHTTPRequestHandler):
         return body
 
     def _file(self, base: Path, relative: str, cache: str) -> None:
+        """Serve a file under `base` with an ETag, so `no-cache` files are revalidated (304) instead
+        of downloaded again, gzipped when the browser accepts it."""
         base = base.resolve()
         target = (base / relative).resolve()
         content_type = CONTENT_TYPES.get(target.suffix)
         if content_type is None or not target.is_relative_to(base) or not target.is_file():
             raise ApiError(404, "not found")
-        self._send(200, content_type, target.read_bytes(), cache)
+        stat = target.stat()
+        accepts_gzip = _accepts_gzip(self.headers.get("Accept-Encoding", ""))
+        gzipped = accepts_gzip and target.suffix in GZIP_TYPES
+        variant = "-gzip" if gzipped else ""
+        etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}{variant}"'
+        matches = {value.strip().removeprefix("W/") for value in self.headers.get("If-None-Match", "").split(",")}
+        if etag in matches or "*" in matches:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Vary", "Accept-Encoding")
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            return
+        data, gzipped = _encoded(target, stat.st_mtime_ns, accepts_gzip)
+        headers = {"ETag": etag, "Vary": "Accept-Encoding"}
+        if gzipped:
+            headers["Content-Encoding"] = "gzip"
+        self._send(200, content_type, data, cache, headers)
 
     def _static(self, path: str, query: dict) -> None:
         app = self.app
@@ -976,8 +1035,12 @@ def main() -> None:
     except OSError as error:
         sys.exit(f"Cannot listen on 127.0.0.1:{port}: {error}. Set PRACTICE_PORT to another port.")
     url = f"http://127.0.0.1:{port}/"
-    quizzes = sum(topic.kind == "quiz" for topic in TOPICS.values())
-    print(f"{len(TOPICS) - quizzes} drill topics, {quizzes} quiz topics, {len(app.bank())} bank items", flush=True)
+    kinds = collections.Counter(topic.kind for topic in TOPICS.values())
+    print(
+        f"{kinds['drill']} drill topics, {kinds['quiz']} quiz topics, {kinds['puzzle']} puzzle topics, "
+        f"{len(app.bank())} bank items",
+        flush=True,
+    )
     if not app.bank():
         print("No bank items: add problems under course/bank/, then run `make bank`.", flush=True)
     print(f"Tutor: {app.tutor_name}", flush=True)

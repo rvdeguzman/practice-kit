@@ -1,0 +1,6 @@
+# GCP grounding: `make ingest` indexes these sources in Agent Search; `make audit` checks quiz answers against them.
+project = ""  # your GCP project id; its bucket is <project>-sources
+data_store = "course"
+sources_root = "."  # globs below are relative to this, and so are the paths the audit cites
+sources = ["course/sources/**/*"]  # course/slides/ holds copies of these, so it is left out
+claims = "mech.claims:claims"
