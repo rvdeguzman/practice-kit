@@ -449,10 +449,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 
 /* Resource tabs: rendered pages under a sticky header ------------------------------------ */
 
-.view.resource { padding: 0; background: #d9d6cd; }
+.view.resource { padding: 0; background: #d9d6cd; overflow: auto; }
 .res-head {
   position: sticky;
   top: 0;
+  left: 0;
   z-index: 1;
   display: flex;
   align-items: center;
@@ -466,7 +467,10 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .res-head strong, .res-head .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .res-head .meta { flex: 0 1000 auto; }
 .pdf-link { color: var(--accent); white-space: nowrap; }
-.pages { display: flex; flex-direction: column; gap: 10px; max-width: 980px; margin: 0 auto; padding: 12px; }
+.res-head .zoom { display: flex; align-items: center; white-space: nowrap; }
+.res-head .zoom button { min-width: 2.2em; padding: 2px 6px; font-variant-numeric: tabular-nums; }
+/* --zoom scales the column of pages; past 1 it outgrows the pane and the tab scrolls sideways too. */
+.pages { display: flex; flex-direction: column; gap: 10px; width: calc(min(100%, 980px) * var(--zoom, 1)); margin: 0 auto; padding: 12px; box-sizing: border-box; }
 /* Pages keep their size (aspect-ratio comes from the build) before they load, so offsets are right at once. */
 .pages img { display: block; width: 100%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 20%); }
 .sheet-link { color: var(--accent); white-space: nowrap; text-decoration: underline dotted; text-underline-offset: 2px; }

@@ -1934,6 +1934,8 @@ function linkSections(element) {
   }
 }
 
+const ZOOM_STEPS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+
 function resourceView(doc) {
   const element = h('div', { class: 'view resource' });
   const view = { kind: 'res', title: doc.title, tooltip: `${doc.title}${doc.detail ? ` · ${doc.detail}` : ''}`, icon: resIcon(doc.id), element };
@@ -1953,14 +1955,59 @@ function resourceView(doc) {
       inside.map((other) => h('option', { value: other.first }, other.title)))
     : null;
   const pdfLink = h('a', { class: 'pdf-link', target: '_blank', rel: 'noopener', title: 'Open the PDF at this page in a new browser tab' }, 'PDF ↗');
+  const zoomLabel = h('button', { type: 'button', class: 'ghost', title: 'Fit the width (⌘0)', onclick: () => view.zoom(0) }, '100%');
   const head = h('header', { class: 'res-head' },
     h('span', { class: 'icon' }, view.icon),
     h('strong', {}, doc.title),
     doc.detail ? h('span', { class: 'meta' }, doc.detail) : null,
     h('span', { class: 'grow' }),
     jump,
+    h('span', { class: 'zoom' },
+      h('button', { type: 'button', class: 'ghost', title: 'Zoom out (⌘−)', 'aria-label': 'Zoom out', onclick: () => view.zoom(-1) }, '−'),
+      zoomLabel,
+      h('button', { type: 'button', class: 'ghost', title: 'Zoom in (⌘+, or pinch)', 'aria-label': 'Zoom in', onclick: () => view.zoom(1) }, '+')),
     pdfLink);
   fill(element, head, pages);
+
+  // Zoom scales the pages inside the tab, not the browser window; 1 fits the pane (at most 980px).
+  // The point under `anchor` (pane coordinates; default its centre) stays where it is.
+  let zoom = 1;
+  const setZoom = (next, anchor = { x: element.clientWidth / 2, y: element.clientHeight / 2 }) => {
+    next = Math.min(ZOOM_STEPS.at(-1), Math.max(ZOOM_STEPS[0], next));
+    if (next === zoom) return;
+    const ratio = next / zoom;
+    const x = element.scrollLeft + anchor.x;
+    const y = element.scrollTop + anchor.y - head.offsetHeight;
+    zoom = next;
+    pages.style.setProperty('--zoom', String(zoom));
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    element.scrollLeft = x * ratio - anchor.x;
+    element.scrollTop = y * ratio - anchor.y + head.offsetHeight;
+  };
+  // step: +1 or -1 moves to the next zoom step, 0 fits the width again.
+  view.zoom = (step) => setZoom(step === 0 ? 1
+    : step > 0 ? ZOOM_STEPS.find((z) => z > zoom + 1e-3) ?? zoom
+      : ZOOM_STEPS.findLast((z) => z < zoom - 1e-3) ?? zoom);
+  const pointer = (event) => {
+    const box = element.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  };
+  // Trackpad pinch arrives as ctrl+wheel in Chrome and Firefox, ⌘+wheel zooms with a mouse,
+  // and Safari sends gesture events instead.
+  element.addEventListener('wheel', (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setZoom(zoom * Math.exp(-event.deltaY * 0.01), pointer(event));
+  }, { passive: false });
+  let pinchStart = 1;
+  element.addEventListener('gesturestart', (event) => {
+    event.preventDefault();
+    pinchStart = zoom;
+  });
+  element.addEventListener('gesturechange', (event) => {
+    event.preventDefault();
+    setZoom(pinchStart * event.scale, pointer(event));
+  });
 
   // Scroll so PDF page `page` sits under the header.
   const showPage = (page) => {
@@ -2518,8 +2565,17 @@ for (const button of document.querySelectorAll('#quick button')) {
     }
   });
 }
+// ⌘/Ctrl with + − 0 zooms a resource tab's pages instead of the whole window.
+const ZOOM_KEYS = { '=': 1, '+': 1, '-': -1, '_': -1, '0': 0 };
 document.addEventListener('keydown', (event) => {
-  if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.defaultPrevented) return;
+  const view = activeView();
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && view?.zoom && event.key in ZOOM_KEYS) {
+    event.preventDefault();
+    view.zoom(ZOOM_KEYS[event.key]);
+    return;
+  }
+  if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
   const focus = document.activeElement;
   if (focus?.matches('input, textarea, select') || focus?.isContentEditable) return;
   activeView()?.keydown?.(event);

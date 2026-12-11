@@ -22,7 +22,7 @@ The agent follows `AGENTS.md` to install the tools and check the app. Then it fo
 - **Proof puzzles** (`⇅`) turns posted solutions into two games. **Arrange** puts shuffled proof lines into numbered slots, leaving red herrings in the tray. Drag a line, or tap it and a slot. Check marks each line as right, misplaced, or a red herring; independent steps may swap. **Pick** offers four whole proofs, three with one flawed line. Reveal explains each mistake. Open one proof or a random stream, and track cold and helped passes separately for each proof.
 - **Proofs** serves written questions. Write the argument, or photograph your paper, and the tutor reviews it at your grader's strictness. Where the instructor posted a solution, that solution is the standard. Questions with parts (a), (b) get one answer box per part, True/False or Yes/No buttons where the question asks for them, and per-part hints and checks.
 - **Tutor chat** follows the question you last worked on. It gives one hint at a time and keeps the answer back until you reveal it. It also knows the whole cheat sheet, and every §N it writes links to that section.
-- **Resources** (`§`) shows the cheat sheet, whole and one section at a time, and your lecture PDFs. A pattern tag under a question opens its cheat-sheet section beside the question.
+- **Resources** (`§`) shows the cheat sheet, whole and one section at a time, and your lecture PDFs. A pattern tag under a question opens its cheat-sheet section beside the question. Use **− 100% +**, Cmd or Ctrl with **+**, **−**, or **0**, a trackpad pinch, or Cmd or Ctrl with scroll to zoom pages inside the tab from 50% to 400%. **100%** fits the pane again.
 - **Saved** keeps starred questions and lists of your own.
 
 ## Run
