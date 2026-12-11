@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Literal, Mapping
 
-FieldKind = Literal["matrix", "vector", "vectors", "scalar", "scalars", "choice"]
+FieldKind = Literal["matrix", "vector", "vectors", "scalar", "scalars", "choice", "slot"]
 
 
 @dataclass(frozen=True)
@@ -22,7 +22,7 @@ class AnswerField:
     label: str  # shown above the input; may contain $LaTeX$
     kind: FieldKind
     hint: str = ""  # input-syntax hint, e.g. "[[1,2],[3,4]]"
-    choices: tuple[str, ...] = ()  # kind == "choice" only
+    choices: tuple[str, ...] = ()  # choice: options; slot: the shared tray of proof lines
     optional: bool = False  # e.g. S/D left blank when "not diagonalizable" is chosen
     ordered: bool = False  # choice only: keep this order on screen (True/False); else the client may reshuffle
 
@@ -69,7 +69,7 @@ class Topic:
     pattern: str  # an id declared in course/course.toml
     lectures: str  # free-text source or lecture reference
     generate: Callable[[int], Problem]  # deterministic in seed
-    kind: Literal["drill", "quiz"] = "drill"  # quiz: one multiple-choice or true/false field
+    kind: Literal["drill", "quiz", "puzzle"] = "drill"
     computed: bool = False  # quiz only: picks a drill's computed answer instead of judging a theory statement
     separate: bool = False  # quiz only: its own scope, excluded from shared theory scopes
 

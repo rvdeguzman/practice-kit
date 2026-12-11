@@ -157,7 +157,11 @@ h1 span { color: var(--muted); font-weight: 400; }
 .item .title { flex: 1; min-width: 0; }
 .item .why { flex: 1 0 100%; color: var(--muted); font-size: 12px; }
 #drill-list .item { flex-wrap: wrap; }
-#bank-list details, #lists details, #drill-list details { border-bottom: 1px solid var(--line); }
+#bank-list details, #lists details, #drill-list details, #puzzle-list details { border-bottom: 1px solid var(--line); }
+#puzzle-list summary { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 12px; font-weight: 600; cursor: pointer; }
+.puzzle-row { display: flex; align-items: stretch; gap: 2px; }
+.puzzle-row .item.pick { flex: none; width: auto; color: var(--accent); }
+.puzzle-row .item.pick.done { color: var(--ok); font-weight: 600; }
 #bank-list summary, #lists summary, #drill-list summary {
   display: flex;
   justify-content: space-between;
@@ -319,6 +323,46 @@ textarea.attempt { min-height: 180px; margin-bottom: 10px; }
 .quiz-mark { flex: none; font-weight: 700; }
 .quiz-option[aria-pressed="true"] { box-shadow: inset 3px 0 currentColor; }
 .quiz-why { margin-top: 14px; }
+
+.quiz-option-text p { margin: 0 0 6px; }
+.quiz-option-text p:last-child { margin-bottom: 0; }
+
+/* Proof puzzles: numbered slots above a tray of pieces.  A tapped piece is outlined; a slot
+   under a dragged piece is highlighted. */
+.slots { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 6px; }
+.slot {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 46px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.slot.vacant { border-style: dashed; background: transparent; cursor: pointer; }
+.slot.over, .tray.over { border-color: var(--accent); background: var(--accent-soft); }
+.slot.ok { border-color: var(--ok); background: var(--ok-soft); }
+.slot.bad { border-color: var(--bad); background: var(--bad-soft); }
+.slot-number { justify-self: center; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 600; }
+.slot-hint { color: var(--muted); font-size: 13px; }
+.slot-verdict { grid-column: 2; color: var(--bad); font-size: 13px; }
+.tray-title { margin: 16px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.tray { display: grid; gap: 6px; min-height: 46px; padding: 6px; border: 1px dashed var(--line); border-radius: 8px; margin-bottom: 14px; }
+.piece {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: grab;
+  overflow-wrap: anywhere;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.piece:hover { border-color: var(--accent); }
+.piece.selected { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--accent-soft); }
+.slot .piece { border-color: transparent; background: transparent; padding: 4px 6px; }
 
 /* Proof answers split by part: a layout switch, then one card per part (question above its answer). */
 .tabs.views { margin-bottom: 10px; }

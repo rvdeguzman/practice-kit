@@ -10,6 +10,7 @@ import pytest
 import sympy
 
 import course.drills  # noqa: F401  (registers the student's topics)
+import course.puzzles  # noqa: F401
 from mech.core import TOPICS, FieldKind, problem_from_id, register
 from mech.drill import kernel_basis, rank_factor, reduce, unimodular
 from mech.quickpick import register_quickpick
@@ -17,6 +18,7 @@ from ._fixtures import DRILL, QUIZ
 
 SEEDS = range(300)
 KINDS = set(get_args(FieldKind))
+GENERATED = {key: topic for key, topic in TOPICS.items() if topic.kind != "puzzle"}
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -42,7 +44,7 @@ def test_registry_metadata():
     assert TOPICS[f"quiz-{DRILL.key}"].computed
 
 
-@pytest.fixture(scope="module", params=sorted((*TOPICS, DRILL.key, QUIZ.key, f"quiz-{DRILL.key}")))
+@pytest.fixture(scope="module", params=sorted((*GENERATED, DRILL.key, QUIZ.key, f"quiz-{DRILL.key}")))
 def generated(request):
     """(topic key, problems for all seeds, generation times in seconds)."""
     topic = TOPICS[request.param]

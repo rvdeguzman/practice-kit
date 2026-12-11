@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import collections
 import functools
 import hashlib
 import json
@@ -46,6 +47,7 @@ if str(ROOT) not in sys.path:
 
 import mech  # noqa: E402,F401
 import course.drills  # noqa: E402,F401  course modules register their topics
+import course.puzzles  # noqa: E402,F401
 from mech.core import TOPICS, Problem  # noqa: E402
 from mech.quiz import sibling_seed  # noqa: E402
 
@@ -661,6 +663,8 @@ class App:
             problem = question.problem
             topic = TOPICS[problem.topic]
             fields = "\n".join(f"- {f.name} ({f.kind}): {f.label}" for f in problem.fields)
+            for choices in dict.fromkeys(f.choices for f in problem.fields if f.choices):
+                fields += "\n\nOptions, shown to the student in random order:\n\n" + "\n\n---\n\n".join(choices)
             context = tutoring.QuestionContext(
                 title=topic.title,
                 patterns=(topic.pattern,),
@@ -976,8 +980,12 @@ def main() -> None:
     except OSError as error:
         sys.exit(f"Cannot listen on 127.0.0.1:{port}: {error}. Set PRACTICE_PORT to another port.")
     url = f"http://127.0.0.1:{port}/"
-    quizzes = sum(topic.kind == "quiz" for topic in TOPICS.values())
-    print(f"{len(TOPICS) - quizzes} drill topics, {quizzes} quiz topics, {len(app.bank())} bank items", flush=True)
+    kinds = collections.Counter(topic.kind for topic in TOPICS.values())
+    print(
+        f"{kinds['drill']} drill topics, {kinds['quiz']} quiz topics, {kinds['puzzle']} puzzle topics, "
+        f"{len(app.bank())} bank items",
+        flush=True,
+    )
     if not app.bank():
         print("No bank items: add problems under course/bank/, then run `make bank`.", flush=True)
     print(f"Tutor: {app.tutor_name}", flush=True)

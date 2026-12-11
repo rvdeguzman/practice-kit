@@ -151,6 +151,51 @@ def test_quiz_choice_check_and_reveal(client):
     assert revealed == {"answer": "**True**", "solution": "An integer is even exactly when it is divisible by 2."}
 
 
+def test_arrange_puzzle_checks_each_slot_and_gives_the_tutor_the_tray(client, monkeypatch):
+    from functools import partial
+    from mech.tests._fixtures import PUZZLE as puzzle
+    from mech.puzzles.topics import arrange, pick
+
+    for mode, generate in (("arrange", arrange), ("pick", pick)):
+        key = f"{mode}-{puzzle.id}"
+        monkeypatch.setitem(TOPICS, key, Topic(key, puzzle.title, puzzle.pattern, puzzle.source, partial(generate, puzzle), kind="puzzle"))
+    catalog = client.get("/api/catalog")
+    assert {"arrange-F01", "pick-F01"} <= {topic["key"] for topic in catalog["topics"] if topic["kind"] == "puzzle"}
+    problem = client.post("/api/drill/new", {"topic": "arrange-F01", "seed": 3})
+    names = [field["name"] for field in problem["fields"]]
+    tray = problem["fields"][0]["choices"]
+    assert {field["kind"] for field in problem["fields"]} == {"slot"} and "answer" not in problem
+    lines = [line.text for line in puzzle.lines]
+    herring = next(text for text in tray if text not in lines)
+
+    wrong = client.post("/api/drill/check", {"id": problem["id"], "answers": dict(zip(names, [herring, *lines[1:]]))})
+    assert wrong["correct"] is False and [field["ok"] for field in wrong["fields"]] == [False, True, True, True]
+    context = client.app._context(client.app.question(problem["id"]))
+    assert all(text in context for text in tray) and "WRONG" in context
+
+    right = client.post("/api/drill/check", {"id": problem["id"], "answers": dict(zip(names, lines))})
+    assert right["correct"] is True and right["help_before"] == "none"
+    revealed = client.post("/api/reveal", {"id": problem["id"]})
+    assert revealed["answer"].startswith(f"1. {lines[0]}") and "Red herrings" in revealed["solution"]
+    assert client.get("/api/stats")["topics"]["arrange-F01"]["attempts"] == 2
+
+
+def test_pick_puzzle_check_and_reveal(client, monkeypatch):
+    from functools import partial
+    from mech.tests._fixtures import PUZZLE
+    from mech.puzzles.topics import pick
+
+    monkeypatch.setitem(TOPICS, "pick-F01", Topic("pick-F01", PUZZLE.title, PUZZLE.pattern, PUZZLE.source, partial(pick, PUZZLE), kind="puzzle"))
+    problem = client.post("/api/drill/new", {"topic": "pick-F01", "seed": 3})
+    field = problem["fields"][0]
+    correct = "\n\n".join(line.text for line in PUZZLE.lines)
+    wrong = next(option for option in field["choices"] if option != correct)
+    assert not client.post("/api/drill/check", {"id": problem["id"], "answers": {field["name"]: wrong}})["correct"]
+    assert client.post("/api/drill/check", {"id": problem["id"], "answers": {field["name"]: correct}})["correct"]
+    assert "single flawed line" in problem["prompt"]
+    assert "red herring" in client.post("/api/reveal", {"id": problem["id"]})["solution"]
+
+
 def test_quiz_sibling_keeps_the_statement_and_changes_the_numbers(client):
     for topic in ("zz-test-quiz", "zz-test-separate"):
         generate = TOPICS[topic].generate

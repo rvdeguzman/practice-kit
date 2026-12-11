@@ -19,6 +19,7 @@ The agent follows `AGENTS.md` to install the tools and check the app. Then it fo
 
 - **Drill** generates a fresh computational problem each time and checks your answer exactly with SymPy. **Recommended** lists the topics to do first, in order, each with its reason and your record (`cold/tries`). **All topics** lists every topic.
 - **Quiz** is an endless stream of multiple-choice and true/false questions, with the right answer decided by code. Pick **Theory only (no computation)**, **Mixed**, one pattern, or a separate pool such as your assignments' true/false parts. Keys `1` to `4` answer, Space or Enter moves on, and `?` asks the tutor. A miss brings the same statement back with new numbers after 3 questions and again after 8.
+- **Proof puzzles** (`⇅`) turns posted solutions into two games. **Arrange** puts shuffled proof lines into numbered slots, leaving red herrings in the tray. Drag a line, or tap it and a slot. Check marks each line as right, misplaced, or a red herring; independent steps may swap. **Pick** offers four whole proofs, three with one flawed line. Reveal explains each mistake. Open one proof or a random stream, and track cold and helped passes separately for each proof.
 - **Proofs** serves written questions. Write the argument, or photograph your paper, and the tutor reviews it at your grader's strictness. Where the instructor posted a solution, that solution is the standard. Questions with parts (a), (b) get one answer box per part, True/False or Yes/No buttons where the question asks for them, and per-part hints and checks.
 - **Tutor chat** follows the question you last worked on. It gives one hint at a time and keeps the answer back until you reveal it. It also knows the whole cheat sheet, and every §N it writes links to that section.
 - **Resources** (`§`) shows the cheat sheet, whole and one section at a time, and your lecture PDFs. A pattern tag under a question opens its cheat-sheet section beside the question.
@@ -77,8 +78,8 @@ Then set `project` in `grounding.toml`. The tools use your `gcloud` login. A new
 
 | Path | What |
 |---|---|
-| `course/` | Your course: settings, cheat sheet, bank, drills, slides, and source files |
-| `mech/` | Drill engine: problem contract, answer parsing, checker and quiz helpers |
+| `course/` | Your course: settings, cheat sheet, bank, drills, proof puzzles, slides, and source files |
+| `mech/` | Problem contract, answer parsing, checkers, quiz helpers, and proof puzzle engine |
 | `bank/` | Builds the Typst bank, cheat sheet, and slides into `bank/build/` |
 | `app/` | HTTP server, tutor client, SQLite store, and the page |
 | `data/` | Your progress, photos, and tutor threads |
