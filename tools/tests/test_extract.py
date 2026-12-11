@@ -1,6 +1,7 @@
 import struct
 import subprocess
 import sys
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -48,6 +49,56 @@ def _sources(tmp_path: Path) -> Path:
     subprocess.run(["typst", "compile", "notes.typ", str(src / "notes.pdf")], cwd=tmp_path, check=True)
     (src / "grades.xlsx").write_bytes(b"not read")
     return src
+
+
+OLE_EQUATION = (
+    '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="99" name="Object"/><p:cNvGraphicFramePr/><p:nvPr/>'
+    '</p:nvGraphicFramePr><p:xfrm/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">'
+    '<p:oleObj progId="Equation.3" r:id="rId99"/></a:graphicData></a:graphic></p:graphicFrame>'
+)
+
+
+def test_slide_with_an_old_equation_object_is_rendered_from_the_decks_pdf_export(tmp_path):
+    src, out = _sources(tmp_path), tmp_path / "out"
+    deck = src / "week1" / "deck.pptx"
+    with zipfile.ZipFile(deck) as z:
+        parts = {name: z.read(name) for name in z.namelist()}
+    slide = parts["ppt/slides/slide2.xml"].decode()
+    parts["ppt/slides/slide2.xml"] = slide.replace("</p:spTree>", OLE_EQUATION + "</p:spTree>").encode()
+    with zipfile.ZipFile(deck, "w") as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    (tmp_path / "export.typ").write_text('#set page(width: 400pt, height: 300pt)\nMean\n#pagebreak()\nPicture\n')
+    subprocess.run(["typst", "compile", "export.typ", str(deck.with_suffix(".pdf"))], cwd=tmp_path, check=True)
+
+    run(src, out)
+
+    markdown = (out / "week1" / "deck.pptx.md").read_text()
+    assert "[Equation.3 object, not extracted]" in markdown
+    assert "![slide 2](img/week1/deck.pptx/slide-2.png)" in markdown and "slide-1.png" not in markdown
+    assert (out / "img" / "week1" / "deck.pptx" / "slide-2.png").is_file()
+    assert not (out / "week1" / "deck.pdf.md").exists()
+    assert "slide 2 img/week1/deck.pptx/slide-2.png" in (out / "index.md").read_text()
+
+
+def test_word_drawing_is_shown_from_the_documents_pdf_export(tmp_path):
+    src, out = _sources(tmp_path), tmp_path / "out"
+    doc = src / "answers.docx"
+    with zipfile.ZipFile(doc) as z:
+        parts = {name: z.read(name) for name in z.namelist()}
+    drawing = '<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="curve"/></w:pict></w:r></w:p>'
+    parts["word/document.xml"] = parts["word/document.xml"].decode().replace("</w:body>", drawing + "</w:body>").encode()
+    with zipfile.ZipFile(doc, "w") as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    (tmp_path / "export.typ").write_text('#set page(width: 400pt, height: 300pt)\nStandard error\n')
+    subprocess.run(["typst", "compile", "export.typ", str(doc.with_suffix(".pdf"))], cwd=tmp_path, check=True)
+
+    run(src, out)
+
+    markdown = (out / "answers.docx.md").read_text()
+    assert "\\frac{s}{\\sqrt{n}}" in markdown and "![page 1](img/answers.docx/page-1.png)" in markdown
+    assert (out / "img" / "answers.docx" / "page-1.png").is_file() and not (out / "answers.pdf.md").exists()
 
 
 def test_extracts_equations_notes_and_picture_pages(tmp_path):

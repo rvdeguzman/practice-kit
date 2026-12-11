@@ -7,8 +7,9 @@ Writes `$PRACTICE_DATA/extract/` (default `data/extract/`), rebuilt from scratch
 - `index.md`: one row per source with its size, then the pictures worth opening, text-light first.
 - `<source path>.md`: the source as Markdown in `## Page N` or `## Slide N` sections. Word and
   PowerPoint equations come out as `$LaTeX$`; pictures stay where they appear, as image links.
-- `img/<source path>/`: pictures embedded in docx and pptx files, and PDF pages that are mostly
-  picture, rendered to PNG.
+- `img/<source path>/`: pictures embedded in docx and pptx files, PDF pages that are mostly picture, and
+  pages of a docx or pptx that hold drawings or old equation objects, rendered from the file's PDF export
+  (`deck.pdf` beside `deck.pptx`) when it has one.
 
 Needs `mutool` (PDF) and `pandoc` (docx, pptx). Other file types are listed in the index unread.
 """
@@ -136,12 +137,33 @@ def _text_chars(body: str) -> int:
     return len(re.sub(r"\s+", " ", _IMAGE.sub("", body)).strip())
 
 
+_DRAWING = re.compile(rb"<(?:wps:wsp|wpg:wgp|wpc:wpc|v:shape|w:object)\b")
+
+
+def _render(export: Path, pages: dict[str, int], folder: Path) -> None:
+    """Render PDF pages to `folder/<name>.png`, one mutool call for all of them."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as scratch:
+        _run("mutool", "draw", "-q", "-r", str(RENDER_DPI), "-o", f"{scratch}/page-%d.png", str(export), ",".join(map(str, pages.values())))
+        for name, page in pages.items():
+            shutil.copy(f"{scratch}/page-{page}.png", folder / f"{name}.png")
+
+
+def _page_count(pdf: Path) -> int:
+    return int(re.search(r"Pages: (\d+)", _run("mutool", "info", str(pdf)))[1])
+
+
 def extract_docx(path: Path, out: Path, rel: str) -> Extract:
-    """Word through pandoc: equations become $LaTeX$, pictures are copied and linked where they appear."""
+    """Word through pandoc: equations become $LaTeX$, pictures are copied and linked where they appear.
+
+    Pandoc drops drawn shapes (scatterplots, curves, arrows) and vector pictures. When the document has any and its
+    PDF export sits beside it, every page of the export is rendered and linked at the end.
+    """
     with tempfile.TemporaryDirectory() as scratch:
         raw = _run("pandoc", "-t", PANDOC_FORMAT, "--wrap=none", "--extract-media=media", str(path.resolve()), cwd=Path(scratch))
         if (Path(scratch) / "media").is_dir():
             shutil.copytree(Path(scratch) / "media", out / "img" / rel)
+
     def link(m: re.Match) -> str:
         name = m[2].removeprefix("media/")
         if posixpath.splitext(name)[1].lower() not in RASTER:
@@ -150,8 +172,18 @@ def extract_docx(path: Path, out: Path, rel: str) -> Extract:
 
     markdown = _squeeze(_IMAGE.sub(link, raw))
     chars = _text_chars(markdown)
-    links = dict.fromkeys(link for _, link in _IMAGE.findall(markdown))
-    return Extract(rel, 0, markdown, tuple(Picture("", link, chars) for link in links))
+    pictures = [Picture("", link, chars) for link in dict.fromkeys(link for _, link in _IMAGE.findall(markdown))]
+    export = path.with_suffix(".pdf")
+    with zipfile.ZipFile(path) as z:
+        drawn = bool(_DRAWING.search(z.read("word/document.xml")))
+    if (drawn or "[vector picture, not extracted]" in markdown) and export.is_file():
+        pages = {f"page-{n}": n for n in range(1, _page_count(export) + 1)}
+        _render(export, pages, out / "img" / rel)
+        renders = [f"img/{rel}/{name}.png" for name in pages]
+        markdown += "\n## Rendered pages\n\nDrawings and vector pictures have no text above; these pages of the PDF export show them.\n\n"
+        markdown += "\n\n".join(f"![page {n}]({link})" for n, link in enumerate(renders, 1)) + "\n"
+        pictures += [Picture(f"page {n}", link, 0) for n, link in enumerate(renders, 1)]
+    return Extract(rel, 0, markdown, tuple(pictures))
 
 
 NS = {
@@ -329,6 +361,7 @@ class _Deck:
                 elif chart is not None and chart.get(_q("r:id")) in rels:
                     blocks.append(self.chart(rels[chart.get(_q("r:id"))][1]))
                 elif ole is not None:
+                    self.opaque = True
                     blocks.append(f"[{ole.get('progId', 'embedded object')} object, not extracted]")
         return [b for b in blocks if b]
 
@@ -344,26 +377,49 @@ class _Deck:
                 lines += self.text(body)
         return " ".join(lines)
 
-    def read(self) -> tuple[list[str], list[Picture]]:
-        sections, pictures = [], []
+    def read(self) -> tuple[list[str], list[str], list[int], list[int]]:
+        """Slide sections, their bodies, the numbers of visible slides, and of slides with objects that have no text."""
+        sections, bodies, visible, opaque = [], [], [], []
         for n, name in enumerate(self.slides(), 1):
             rels = self.rels(name)
-            self.title = ""
-            blocks = self.shapes(self.part(name).find(f"{_q('p:cSld')}/{_q('p:spTree')}"), rels)
-            title = self.title
+            slide = self.part(name)
+            self.title, self.opaque = "", False
+            blocks = self.shapes(slide.find(f"{_q('p:cSld')}/{_q('p:spTree')}"), rels)
             if notes := self.notes(rels):
                 blocks.append(f"Notes: {notes}")
             body = "\n\n".join(blocks)
-            sections.append(f"## Slide {n}{': ' + title if title else ''}\n\n{body}".rstrip())
-            chars = _text_chars(body)
-            pictures += [Picture(f"slide {n}", link, chars) for _, link in _IMAGE.findall(body)]
-        return sections, pictures
+            sections.append(f"## Slide {n}{': ' + self.title if self.title else ''}\n\n{body}".rstrip())
+            bodies.append(body)
+            if slide.get("show") != "0":
+                visible.append(n)
+            if self.opaque:
+                opaque.append(n)
+        return sections, bodies, visible, opaque
 
 
 def extract_pptx(path: Path, out: Path, rel: str) -> Extract:
-    """PowerPoint read directly: pandoc drops slide equations, chart data, and speaker notes."""
+    """PowerPoint read directly: pandoc drops slide equations, chart data, and speaker notes.
+
+    Old equation and spreadsheet objects (OLE) carry no text. When the deck's PDF export sits beside it
+    (`deck.pdf` next to `deck.pptx`), those slides are rendered from it and linked under the slide.
+    """
     deck = _Deck(path, out, rel)
-    sections, pictures = deck.read()
+    sections, bodies, visible, opaque = deck.read()
+    export = path.with_suffix(".pdf")
+    rendered: dict[int, str] = {}
+    if opaque and export.is_file():
+        pages = _page_count(export)
+        order = visible if pages == len(visible) else list(range(1, len(sections) + 1)) if pages == len(sections) else []
+        page_of = {n: order.index(n) + 1 for n in opaque if n in order}
+        if page_of:
+            _render(export, {f"slide-{n}": page for n, page in page_of.items()}, out / "img" / rel)
+            rendered = {n: f"img/{rel}/slide-{n}.png" for n in page_of}
+    pictures = []
+    for n, body in enumerate(bodies, 1):
+        pictures += [Picture(f"slide {n}", link, _text_chars(body)) for _, link in _IMAGE.findall(body)]
+        if n in rendered:
+            sections[n - 1] += f"\n\n![slide {n}]({rendered[n]})"
+            pictures.append(Picture(f"slide {n}", rendered[n], 0))  # its objects have no text, so always worth opening
     latex = omml_to_latex(deck.equations)
     markdown = re.sub("\x00(\\d+)\x00", lambda m: latex[int(m[1])], "\n\n".join(sections))
     seen: set[str] = set()
@@ -372,6 +428,7 @@ def extract_pptx(path: Path, out: Path, rel: str) -> Extract:
 
 
 READERS = {".pdf": extract_pdf, ".docx": extract_docx, ".pptx": extract_pptx}
+EXPORTED = (".pptx", ".docx")  # a PDF beside one of these, same stem, is its export
 
 
 def extract(path: Path, sources: Path, out: Path) -> Extract:
@@ -392,6 +449,8 @@ def index(extracts: list[Extract]) -> str:
         "# Extracted sources",
         "",
         "Read `<source>.md` instead of the source file. Pictures are linked where they appear in it.",
+        "A PDF beside a .pptx or .docx with the same name is that file's export: it is not read on its own, and its",
+        "pages appear as pictures in the file's Markdown wherever the file has drawings or objects with no text.",
         "",
         "| Source | Pages or slides | Characters | Pictures (on text-light pages) |",
         "|---|---|---|---|",
@@ -413,6 +472,7 @@ def run(sources: Path, out: Path) -> list[Extract]:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     files = sorted(p for p in sources.rglob("*") if p.is_file() and not p.name.startswith("."))
+    files = [p for p in files if not (p.suffix.lower() == ".pdf" and any(p.with_suffix(s).is_file() for s in EXPORTED))]
     with ThreadPoolExecutor() as pool:
         extracts = list(pool.map(lambda p: extract(p, sources, out), files))
     (out / "index.md").write_text(index(extracts), encoding="utf-8")
