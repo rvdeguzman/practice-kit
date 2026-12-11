@@ -620,3 +620,59 @@ def test_star_and_lists_hold_bank_and_drill_questions(client):
 
     after = client.post("/api/playlists/delete", {"playlist": weak})["playlists"]
     assert [p["name"] for p in after] == ["Starred"] and after[0]["items"] == ["A3-01-O"]
+
+
+def test_static_gzip_etag_and_head(client):
+    import gzip
+
+    def request(method="GET", headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", client.port, timeout=5)
+        connection.request(method, "/static/app.js", headers=headers or {})
+        response = connection.getresponse()
+        result = response.status, dict(response.getheaders()), response.read()
+        connection.close()
+        return result
+
+    status, plain_headers, plain = request()
+    assert status == 200 and plain == (STATIC / "app.js").read_bytes()
+    assert "Content-Encoding" not in plain_headers
+    status, headers, compressed = request(headers={"Accept-Encoding": "br, gzip;q=0.8"})
+    assert status == 200 and headers["Content-Encoding"] == "gzip"
+    assert gzip.decompress(compressed) == plain
+    assert headers["Vary"] == "Accept-Encoding"
+    assert headers["ETag"] != plain_headers["ETag"]
+    status, cached, body = request(headers={"Accept-Encoding": "gzip", "If-None-Match": headers["ETag"]})
+    assert status == 304 and body == b"" and cached["ETag"] == headers["ETag"]
+    assert cached["Vary"] == "Accept-Encoding"
+    status, identity, body = request(headers={"Accept-Encoding": "gzip;q=0"})
+    assert status == 200 and body == plain and "Content-Encoding" not in identity
+    status, head, body = request("HEAD", {"Accept-Encoding": "gzip"})
+    assert status == 200 and body == b""
+    assert head["Content-Encoding"] == "gzip" and int(head["Content-Length"]) == len(compressed)
+
+
+def test_static_etag_changes_after_rebuild(client, tmp_path, monkeypatch):
+    static = tmp_path / "static"
+    static.mkdir()
+    asset = static / "index.html"
+    asset.write_text("first version")
+    monkeypatch.setattr(client.app, "static_dir", static)
+
+    def fetch(etag=None):
+        connection = http.client.HTTPConnection("127.0.0.1", client.port, timeout=5)
+        headers = {"Accept-Encoding": "gzip"}
+        if etag:
+            headers["If-None-Match"] = etag
+        connection.request("GET", "/", headers=headers)
+        response = connection.getresponse()
+        result = response.status, response.getheader("ETag"), response.read()
+        connection.close()
+        return result
+
+    _, before, _ = fetch()
+    asset.write_text("second, rebuilt version")
+    status, after, body = fetch(before)
+    import gzip
+
+    assert status == 200 and after != before
+    assert gzip.decompress(body) == b"second, rebuilt version"
