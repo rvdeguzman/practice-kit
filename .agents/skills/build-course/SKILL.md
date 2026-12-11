@@ -9,9 +9,10 @@ You turn the student's files into the content the engine serves. Everything you 
 
 ## 1. Take stock
 
-1. List `course/sources/` and `course/slides/`. Ask the student for anything missing that changes the result: the syllabus or exam outline, past exams, and the instructor's posted solutions matter most.
-2. Classify every file: course outline, lecture notes or slides, assignment, assignment solution, past exam, past exam solution, textbook excerpt, other. When `grounding.toml` names a project, run `make ingest` first. It writes each source's text with page numbers to `data/grounding/parsed/`, including scanned pages that have no text layer.
-3. Write `course/README.md`: the inventory, what each source feeds (`a3.pdf` -> `course/bank/assignment-3.typ`), and what is still to build. Keep it current. It is the next agent's starting point, and the engine never reads it.
+1. Run `make extract`, then read `data/extract/index.md`. Read each source through its `data/extract/<source>.md`, not the original file. Equations come through as LaTeX, and slides keep their chart data and speaker notes. Open a picture from the index only when the text around it does not carry the content. Start with the pictures on pages or slides that have little text. A scanned page has no text, so its rendered picture is the page. A `[... object, not extracted]` marker is an old equation or spreadsheet object that has no text. If the content matters, look for it in the formula sheet or the posted solutions.
+2. List `course/sources/` and `course/slides/`. Ask the student for anything missing that changes the result: the syllabus or exam outline, past exams, and the instructor's posted solutions matter most.
+3. Classify every file: course outline, lecture notes or slides, assignment, assignment solution, past exam, past exam solution, textbook excerpt, other. When `grounding.toml` names a project, also run `make ingest`. It writes each source's text with page numbers to `data/grounding/parsed/`, including OCR text for scanned pages.
+4. Write `course/README.md`: the inventory, what each source feeds (`a3.pdf` -> `course/bank/assignment-3.typ`), and what is still to build. Keep it current. It is the next agent's starting point, and the engine never reads it.
 
 ## 2. Fill in `course/course.toml`
 
