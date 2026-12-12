@@ -89,9 +89,9 @@ def test_catalog_lists_topics_and_bank_with_status(client):
     }
     assert catalog["recommended"] == [{"key": "zz-test-sum", "why": "Practice checking a small calculation first."}]
     assert catalog["skills"]["theory"] == "Parity"
-    assert {"key": "zz-test-sum", "title": "Test sums", "pattern": "P99", "lectures": "L0", "kind": "drill", "computed": False, "separate": False} in catalog["topics"]
-    assert {"key": "zz-test-quiz", "title": "Test theory", "pattern": "theory", "lectures": "L0", "kind": "quiz", "computed": False, "separate": False} in catalog["topics"]
-    assert {"key": "zz-test-separate", "title": "Repeated statements", "pattern": "theory", "lectures": "L0", "kind": "quiz", "computed": False, "separate": True} in catalog["topics"]
+    assert {"key": "zz-test-sum", "title": "Test sums", "pattern": "P99", "lectures": "L0", "kind": "drill", "computed": False, "separate": False, "group": ""} in catalog["topics"]
+    assert {"key": "zz-test-quiz", "title": "Test theory", "pattern": "theory", "lectures": "L0", "kind": "quiz", "computed": False, "separate": False, "group": ""} in catalog["topics"]
+    assert {"key": "zz-test-separate", "title": "Repeated statements", "pattern": "theory", "lectures": "L0", "kind": "quiz", "computed": False, "separate": True, "group": ""} in catalog["topics"]
     assert catalog["bank"][1] == {
         "id": "A3-01-O",
         "group": "A3",
@@ -113,7 +113,7 @@ def test_drill_new_check_reveal(client):
 
     wrong = client.post("/api/drill/check", {"id": problem["id"], "answers": {"total": "8"}})
     assert wrong["correct"] is False and wrong["help_before"] == "none"
-    assert wrong["fields"] == [{"name": "total", "ok": False, "message": "wrong sum"}]
+    assert wrong["fields"] == [{"name": "total", "ok": False, "message": "wrong sum", "marks": []}]
     garbled = client.post("/api/drill/check", {"id": problem["id"], "answers": {"total": "x"}})
     assert garbled["parse_errors"] == ["total: expected an integer"]
 
@@ -141,7 +141,7 @@ def test_quiz_choice_check_and_reveal(client):
     problem = client.post("/api/drill/new", {"topic": "zz-test-quiz", "seed": 4})
     assert problem["fields"] == [{
         "name": "choice", "label": "Your answer", "kind": "choice", "hint": "",
-        "choices": ["True", "False"], "optional": False, "ordered": True,
+        "choices": ["True", "False"], "optional": False, "ordered": True, "widget": None,
     }]
     assert "answer" not in problem and "solution" not in problem
     wrong = client.post("/api/drill/check", {"id": problem["id"], "answers": {"choice": "False"}})

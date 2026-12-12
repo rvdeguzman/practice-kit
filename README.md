@@ -25,6 +25,10 @@ The agent follows `AGENTS.md` to install the tools and check the app. Then it fo
 - **Resources** (`§`) shows the cheat sheet, whole and one section at a time, and your lecture PDFs. A pattern tag under a question opens its cheat-sheet section beside the question. Use **− 100% +**, Cmd or Ctrl with **+**, **−**, or **0**, a trackpad pinch, or Cmd or Ctrl with scroll to zoom pages inside the tab from 50% to 400%. **100%** fits the pane again.
 - **Saved** keeps starred questions and lists of your own.
 
+In **Drill**, **Reveal answer** shows the result and the first step. Choose **Next step** to work through the solution or **Show all** to read it at once. Some questions let you fill in a table or move points on a graph. You can also type the coordinates. **Check** marks the cells or points to revisit.
+
+If your course has a glossary, hover over a dotted underline, tap it, or focus it with Tab to see a definition and an example. Press Escape to close it. Courses can also group related drills and quizzes and add interactive examples under **Resources** > **Explore**.
+
 ## Run
 
 ```sh
@@ -94,3 +98,4 @@ Then set `project` in `grounding.toml`. The tools use your `gcloud` login. A new
 - The server binds 127.0.0.1 only and refuses requests with a foreign `Host` or `Origin`. The only exception is this machine's ts.net name over HTTPS, which `make run` admits when Tailscale is up. There is no login, so anything on this machine or your tailnet can use the app.
 - Answers and solutions leave the server only through **Reveal**. Tests check that question payloads, static files, and public SVGs do not contain them.
 - The tutor runs with its tools turned off. Codex still offers its file-edit tool to some models, so the Codex tutor runs in a read-only sandbox in an empty folder, and every approval request is refused.
+- The app runs JavaScript files directly under `course/static/` in your browser. Only put trusted code there. Those scripts, glossary entries, and figure data are public. Keep solutions and private source files out of them.

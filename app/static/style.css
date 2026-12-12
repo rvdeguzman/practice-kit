@@ -275,11 +275,32 @@ button.star.on { color: var(--warn); }
 .card > :first-child { margin-top: 0; }
 .card > :last-child { margin-bottom: 0; }
 .prompt { font-size: 16px; }
+.practice-figure {
+  display: block; width: 100%; max-width: 480px; height: auto; margin: 12px auto;
+  font-family: system-ui, sans-serif; font-variant-numeric: tabular-nums; fill: var(--text);
+}
 img.svg { display: block; width: 100%; height: auto; }
 .card h3 { margin: 12px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .card pre { white-space: pre-wrap; }
 .revealed { border-color: var(--warn); }
 .preview { background: transparent; border-style: dashed; }
+
+.term-trigger { cursor: help; text-decoration: underline dotted var(--accent); text-underline-offset: 3px; }
+.term-trigger:hover, .term-trigger[aria-expanded="true"] { background: var(--accent-soft); }
+.term-math { border-bottom: 1px dotted var(--accent); text-decoration: none; border-radius: 2px; }
+.term-popover {
+  position: fixed; z-index: 20; width: 420px;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 16px; background: var(--panel); color: var(--text); border: 1px solid var(--accent);
+  border-radius: 10px; box-shadow: 0 8px 32px rgb(0 0 0 / 22%); font-size: 14px;
+}
+.term-popover section + section { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+.term-popover h3 { font-size: 16px; margin: 0 48px 8px 0; }
+.term-popover h4 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+.term-popover p { margin: 6px 0; }
+.term-popover .katex-display { overflow-x: auto; overflow-y: hidden; }
+.term-popover .term-source { font-size: 12px; color: var(--muted); margin-top: 12px; }
+.term-close { float: right; padding: 2px 6px; font-size: 12px; }
 
 .answer { display: block; }
 .field { margin-bottom: 12px; }
@@ -491,3 +512,45 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
   z-index: 10;
 }
+
+/* Answer widgets use the same palette as text answers, including dark mode. */
+.answer-widget { min-width: 0; width: 100%; }
+.widget-table-scroll { overflow-x: auto; margin-bottom: 8px; }
+.widget-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.widget-table th { text-align: left; font-size: 12px; color: var(--muted); padding: 6px; }
+.widget-table td { padding: 3px; }
+.widget-table input { width: 100%; min-width: 76px; min-height: 44px; padding: 9px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.widget-table input[readonly] { background: var(--bg); color: var(--muted); border-style: dashed; }
+.widget-graph { display: block; width: 100%; height: auto; overflow: visible; font: 12px system-ui, sans-serif; }
+.widget-axis line { stroke: var(--muted); stroke-width: 1; }
+.widget-axis .widget-gridline { stroke: var(--line); stroke-dasharray: 3 4; }
+.widget-axis text, .widget-category { fill: var(--muted); stroke: none; }
+.widget-handle { cursor: grab; touch-action: none; }
+.widget-handle:active { cursor: grabbing; }
+.widget-handle:focus { outline: none; }
+.widget-hit { fill: transparent; stroke: transparent; stroke-width: 28px; vector-effect: non-scaling-stroke; }
+.widget-knob { fill: var(--accent); stroke: var(--panel); stroke-width: 2; }
+.widget-handle:focus-visible .widget-knob { stroke: var(--text); stroke-width: 4; }
+.widget-caption { fill: var(--text); font-size: 12px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.widget-guide { fill: none; stroke: var(--line); stroke-dasharray: 3 3; }
+.widget-boxplot { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.widget-bar { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.widget-point { fill: var(--muted); }
+.widget-connector { stroke: var(--accent); stroke-width: 2; }
+.widget-values { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
+.widget-values label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.widget-values input { width: 90px; min-height: 44px; padding: 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); }
+.widget-wrong.widget-bar { fill: var(--bad-soft); stroke: var(--bad); }
+.widget-wrong .widget-knob { fill: var(--bad); }
+.widget-wrong .widget-caption { fill: var(--bad); }
+input.widget-wrong { border-color: var(--bad); background: var(--bad-soft); box-shadow: inset 0 0 0 1px var(--bad); }
+.explorer-content { padding: 16px; max-width: 1000px; }
+@media (max-width: 600px) {
+  .widget-table input { min-width: 64px; }
+  .widget-graph, .widget-caption { font-size: 24px; }
+  .widget-values { gap: 8px; }
+  .widget-values label { flex: 1 1 130px; justify-content: space-between; }
+  .widget-values input { width: 76px; }
+}
+.widget-values .widget-toggle { flex-basis: 100%; font-size: 13px; }
+.widget-values .widget-toggle input { width: auto; min-height: 0; }

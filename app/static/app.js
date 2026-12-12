@@ -123,7 +123,7 @@ marked.use({ gfm: true, renderer: { html: (html) => escapeHtml(html) } });
 
 // Markdown would eat the backslashes and underscores inside math, so math is lifted out
 // before marked runs and put back (escaped) for KaTeX auto-render.
-function renderMarkdown(element, text, { inline = false, breaks = false } = {}) {
+function renderMarkdown(element, text, { inline = false, breaks = false, terms = true } = {}) {
   const math = [];
   const guarded = text.replace(MATH, (match) => `\uE000${math.push(match) - 1}\uE001`);
   const html = inline ? marked.parseInline(guarded) : marked.parse(guarded, { breaks });
@@ -138,7 +138,10 @@ function renderMarkdown(element, text, { inline = false, breaks = false } = {}) 
     }
   }
   renderMathInElement(element, { delimiters: DELIMITERS, throwOnError: false });
+  if (terms) window.practice.terms.decorate(element, state.catalog.glossary, renderMarkdown);
 }
+
+Object.assign(window.practice, { h, renderMarkdown });
 
 // ---------------------------------------------------------------------------------------
 // Photos
@@ -299,11 +302,19 @@ function renderTopics() {
       h('ul', { class: 'list' }, items));
   const picks = recommended.map(({ key, why }) => ({ topic: byKey.get(key), why })).filter(({ topic }) => topic);
   const coldPassed = picks.filter(({ topic }) => state.drillRecord[topic.key]?.independent).length;
+  const grouped = new Map();
+  for (const topic of topics) {
+    if (!topic.group) continue;
+    if (!grouped.has(topic.group)) grouped.set(topic.group, []);
+    grouped.get(topic.group).push(topic);
+  }
   fill(list,
     topics.length
       ? [
         picks.length ? group('Recommended', `${coldPassed}/${picks.length} cold-passed`,
           picks.map(({ topic, why }) => topicItem(topic, record(topic.key), h('span', { class: 'why' }, why)))) : null,
+        ...[...grouped].map(([name, members]) => group(name, String(members.length),
+          members.map((topic) => topicItem(topic, record(topic.key), h('span', { class: 'meta' }, topic.lectures))))),
         group('All topics', String(topics.length),
           topics.map((topic) => topicItem(topic, h('span', { class: 'meta' }, topic.lectures)))),
       ]
@@ -444,7 +455,11 @@ function renderResources() {
           h('span', { class: 'icon' }, resIcon(doc.id)),
           h('span', { class: 'title' }, doc.title),
           h('span', { class: 'meta' }, doc.detail))))))),
-    folders.length ? null : h('p', { class: 'note' }, 'Build course/cheatsheet.typ or add reading material under course/slides/, then run `make bank`.'),
+    practice.explorers.length ? h('details', { open: !closed.has('Explore'), 'data-folder': 'Explore' },
+      h('summary', {}, 'Explore', h('span', { class: 'meta' }, String(practice.explorers.length))),
+      h('ul', { class: 'list' }, practice.explorers.map((explorer) => h('li', {},
+        docItem(`explore/${explorer.id}`, {}, h('span', { class: 'icon' }, '◇'), h('span', { class: 'title' }, explorer.title)))))) : null,
+    folders.length || practice.explorers.length ? null : h('p', { class: 'note' }, 'Build course/cheatsheet.typ or add reading material under course/slides/, then run `make bank`.'),
   );
 }
 
@@ -538,9 +553,19 @@ function renderExplorer() {
   renderResources();
 }
 
+const loadedPlugins = new Map();
+function loadPlugin(src) {
+  if (!loadedPlugins.has(src)) loadedPlugins.set(src, new Promise((resolve, reject) => {
+    const script = h('script', { src, onload: resolve, onerror: () => reject(new Error(`Could not load ${src}`)) });
+    document.head.append(script);
+  }));
+  return loadedPlugins.get(src);
+}
+
 async function loadCatalog() {
   state.catalog = await api('/api/catalog');
   const course = state.catalog.course;
+  for (const src of state.catalog.plugins) await loadPlugin(src);
   const title = [course.code || course.name || 'Course', course.exam, 'practice'].filter(Boolean).join(' ');
   document.title = title;
   $('#course-title').textContent = title;
@@ -937,12 +962,20 @@ function fieldRow(field, prefix) {
   let control;
   let read;
   let clear;
-  if (field.kind === 'choice') {
+  const widget = practice.widgets[field.widget?.type]?.(field.widget, field);
+  if (widget) {
+    control = widget.element;
+    control.id = id;
+    control.setAttribute('role', 'group');
+    control.setAttribute('aria-label', field.label);
+    read = () => widget.read();
+    clear = () => widget.reset();
+  } else if (field.kind === 'choice') {
     const radios = field.choices.map((choice) => h('input', { type: 'radio', name: field.name, value: choice }));
     control = h('div', { class: 'choices', id },
       radios.map((radio, index) => {
         const text = h('span');
-        renderMarkdown(text, field.choices[index], { inline: true });
+        renderMarkdown(text, field.choices[index], { inline: true, terms: false });
         return h('label', { class: 'choice' }, radio, text);
       }));
     read = () => radios.find((radio) => radio.checked)?.value ?? '';
@@ -962,12 +995,26 @@ function fieldRow(field, prefix) {
     clear = () => { control.value = ''; };
   }
   const mark = (result) => {
+    widget?.mark(result?.marks ?? []);
     verdict.className = result ? `verdict ${{ true: 'ok', false: 'bad', null: 'skipped' }[result.ok]}` : 'verdict';
     verdict.textContent = result ? `${{ true: '✓', false: '✗', null: '–' }[result.ok]} ${result.message}` : '';
   };
   const element = h('div', { class: 'field' },
-    label, control, field.hint && field.kind !== 'choice' ? h('div', { class: 'hint' }, field.hint) : null, verdict);
+    label, control, !widget && field.hint && field.kind !== 'choice' ? h('div', { class: 'hint' }, field.hint) : null, verdict);
   return { name: field.name, element, read, mark, reset: () => { clear(); mark(null); } };
+}
+
+function questionPrompt(data) {
+  const prompt = h('div', { class: 'card prompt' });
+  renderMarkdown(prompt, data.prompt);
+  const figure = data.figure;
+  if (figure?.type === 'widget' && practice.widgets[figure.widget.type]) {
+    const widget = practice.widgets[figure.widget.type](figure.widget, { label: figure.alt });
+    prompt.append(h('p', { class: 'hint' }, 'Sketch here if it helps. Only your choice is graded.'), widget.element);
+  } else if (figure) {
+    prompt.append(practice.figure(figure));
+  }
+  return prompt;
 }
 
 function drillView(data) {
@@ -976,8 +1023,7 @@ function drillView(data) {
   const seed = data.id.slice(data.id.lastIndexOf('-') + 1);
   const element = h('div', { class: 'view question' });
   const view = { kind: 'drill', qid: data.id, topic: data.topic, title: `${topic.title} #${seed}`, icon: '∑', list: null, element, autofocus: true };
-  const prompt = h('div', { class: 'card prompt' });
-  renderMarkdown(prompt, data.prompt);
+  const prompt = questionPrompt(data);
   const rows = data.fields.map((field) => fieldRow(field, data.id));
   const banner = h('div', { class: 'banner', hidden: true });
   const revealed = h('div', { class: 'card revealed', hidden: true });
@@ -1018,8 +1064,25 @@ function drillView(data) {
       const solutionBox = h('div');
       renderMarkdown(answerBox, answer);
       renderMarkdown(solutionBox, solution);
+      const blocks = [...solutionBox.children];
+      const steps = blocks.length === 1 && /^[OU]L$/.test(blocks[0].tagName) ? [...blocks[0].children] : blocks;
       revealed.replaceChildren(h('h3', {}, 'Answer'), answerBox, h('h3', {}, 'Worked solution'), solutionBox);
       revealed.hidden = false;
+      if (steps.length < 2) return;
+      for (const step of steps.slice(1)) step.hidden = true;
+      let shown = 1;
+      const counter = h('span', { class: 'meta' }, `Step 1 of ${steps.length}`);
+      const show = (count) => {
+        while (shown < count) steps[shown++].hidden = false;
+        counter.textContent = `Step ${shown} of ${steps.length}`;
+        controls.hidden = shown === steps.length;
+        (controls.hidden ? steps[shown - 1] : controls).scrollIntoView({ block: 'nearest' });
+      };
+      const nextStep = h('button', { type: 'button', onclick: () => show(shown + 1) }, 'Next step');
+      const all = h('button', { type: 'button', class: 'ghost', onclick: () => show(steps.length) }, 'Show all');
+      const controls = h('div', { class: 'actions' }, nextStep, all, counter);
+      revealed.append(controls);
+      nextStep.focus();
     } catch (error) {
       toast(error.message);
     }
@@ -1187,11 +1250,10 @@ function quizView(initial, stream = null) {
       }
     }
     const topic = state.catalog.topics.find((candidate) => candidate.key === data.topic);
-    const prompt = h('div', { class: 'card prompt' });
-    renderMarkdown(prompt, data.prompt);
+    const prompt = questionPrompt(data);
     buttons = options.map((option, index) => {
       const label = h('span', { class: 'quiz-option-text' });
-      renderMarkdown(label, option, { inline: !option.includes('\n') });
+      renderMarkdown(label, option, { inline: !option.includes('\n'), terms: false });
       return h('button', {
         type: 'button', class: 'quiz-option', 'aria-pressed': 'false',
         onclick: () => submit(index),
@@ -1451,7 +1513,7 @@ function arrangeView(initial, stream = null) {
     view.topic = data.topic;
     const scratch = h('div');
     pieces = data.fields[0].choices.map((text) => {
-      renderMarkdown(scratch, text, { inline: true });
+      renderMarkdown(scratch, text, { inline: true, terms: false });
       return scratch.innerHTML;
     });
     placed = data.fields.map(() => null);
@@ -2081,6 +2143,15 @@ const LOADERS = {
     if (!doc) throw new Error(`No resource "${id}": run \`make bank\`.`);
     return resourceView(doc);
   },
+  explore: async (id) => {
+    const explorer = practice.explorers.find((item) => item.id === id);
+    if (!explorer) throw new Error(`No explorer "${id}".`);
+    const element = h('div', { class: 'view explorer-view' });
+    const content = h('div', { class: 'explorer-content' });
+    element.append(h('header', { class: 'res-head' }, h('strong', {}, explorer.title)), content);
+    const cleanup = explorer.render(content);
+    return { kind: 'res', title: explorer.title, icon: '◇', element, dispose: typeof cleanup === 'function' ? cleanup : undefined };
+  },
 };
 
 const newGroup = () => ({ tabs: [], active: null, preview: null, size: 1 });
@@ -2155,7 +2226,7 @@ async function openDoc(uri, { preview = true, group, reference = false, replace,
   target.active = uri;
   workspace.focus = workspace.groups.indexOf(target);
   update();
-  if (fresh && view.autofocus) view.element.querySelector('input, textarea')?.focus();
+  if (fresh && view.autofocus) view.element.querySelector('input:not([readonly]), textarea')?.focus({ preventScroll: true });
   return view;
 }
 
@@ -2171,6 +2242,7 @@ function referenceGroup() {
 function dispose(uri) {
   const view = views.get(uri);
   views.delete(uri);
+  view?.dispose?.();
   view?.element.remove();
 }
 

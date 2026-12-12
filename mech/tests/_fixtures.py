@@ -7,7 +7,7 @@ from sympy import Matrix
 from mech.core import AnswerField, Topic
 from mech.drill import (
     Part, basis_part, bump, choice_part, grade_matrix, make_problem, matrix_part,
-    multiset_part, scalar_part, typed_mat, typed_vec,
+    handles_part, multiset_part, scalar_part, table_part, typed_mat, typed_vec,
 )
 from mech.quiz import mcq, pick_family, scale, true_false
 from mech.puzzles import any_order, herring, line, puzzle
@@ -19,7 +19,7 @@ def drill(seed):
     vector = Matrix([n, 1])
     parity = "Even" if n % 2 == 0 else "Odd"
     parts = [
-        scalar_part("value", "$n+1$", n + 1),
+        scalar_part("value", "$n+1$", n + 1, slips=[(n, "you did not add one"), (f"{n}+1", "never shown: correct")]),
         matrix_part("matrix", "$A$", matrix),
         Part(AnswerField("vector", "$(n,1)$", "vector"), grade_matrix(vector)),
         basis_part("basis", "A basis of the coordinate plane", 2, 2, lambda v: True,
@@ -48,6 +48,25 @@ def drill(seed):
     )
 
 
+def widgets(seed):
+    n = seed + 2
+    return make_problem(
+        WIDGETS.key, seed, f"Given $n={n}$, complete the table $[n,n+1;n+2,n+3]$ and place handles at $n,n+1$.",
+        [
+            table_part("table", "Complete the table", [[n, n + 1], [n + 2, n + 3]], ["Input", "Output"],
+                       given=[[True, False], [False, False]], row_labels=["First", "Second"]),
+            handles_part("handles", "Position the handles", [n, n + 1],
+                         {"type": "numberline", "min": 0, "max": n + 5, "step": 1,
+                          "handles": [{"label": "Left"}, {"label": "Right"}]}),
+        ],
+        f"Table: {n}, {n + 1}, {n + 2}, {n + 3}; handles: {n}, {n + 1}.",
+        f"Substitute {n} for n in each cell and position.",
+        {"table": f"[[{n},{n + 1}],[{n + 2},{n + 3}]]", "handles": f"({n},{n + 1})"},
+        [{"table": f"[[{n},{n}+1],[{n}+2,{n}+3]]", "handles": f"({n},{n}+1)"}],
+        [{"table": f"[[{n},{n + 1}],[{n + 2},{n + 4}]]"}, {"handles": f"({n},{n + 2})"}],
+    )
+
+
 def quiz(seed):
     rng = random.Random(seed)
     family = pick_family(rng, 3)
@@ -64,6 +83,7 @@ def quiz(seed):
 DRILL = Topic("engine-fixture-drill", "Engine fixture drill", "arithmetic", "Example source", drill)
 QUIZ = Topic("engine-fixture-quiz", "Engine fixture quiz", "arithmetic", "Example source", quiz,
              kind="quiz", separate=True)
+WIDGETS = Topic("engine-fixture-widgets", "Engine widget fixture", "arithmetic", "Example source", widgets)
 
 
 PUZZLE = puzzle(
