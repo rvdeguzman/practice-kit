@@ -38,12 +38,14 @@ You need [uv](https://docs.astral.sh/uv/), [Typst](https://typst.app/), and `mut
 
 `make run` first frees its port. It kills every process on port 8251, so set `PRACTICE_PORT` when another program uses that port. When Tailscale is running, `make run` also serves the app to your tailnet over HTTPS at `https://<this machine>.ts.net:8251/`.
 
-The tutor runs on the agent CLI you already use: omp, Claude Code (`claude`), Codex (`codex`), or pi (`pi`). The app uses the first one it finds on your `PATH`, in that order. Set `PRACTICE_TUTOR` to choose another. The tutor uses your own login and default model, with its tools turned off. Codex must keep its login in `~/.codex/auth.json`, its default. Without any of these CLIs, every mode except the tutor still works. **Model** in the tutor panel switches models until the app restarts.
+Run `PRACTICE_TUTOR=off make run` to practice without a tutor. The app also uses this mode if it finds no supported CLI and you haven't configured one. For written questions, submit your answer or record one part, reveal the reference, then choose **Pass** or **Fail**. Drills, quizzes, and proof puzzles still check your answers automatically.
+
+The tutor runs on the agent CLI you already use: omp, Claude Code (`claude`), Codex (`codex`), or pi (`pi`). The app uses the first one it finds on your `PATH`, in that order. Set `PRACTICE_TUTOR` to choose another. The tutor uses your own login and default model, with its tools turned off. Codex must keep its login in `~/.codex/auth.json`, its default. **Model** in the tutor panel switches models until the app restarts.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `PRACTICE_PORT` | `8251` | Port on 127.0.0.1 |
-| `PRACTICE_TUTOR` | first on `PATH` | Tutor CLI: `omp`, `claude`, `codex`, or `pi` |
+| `PRACTICE_TUTOR` | first on `PATH`, otherwise `off` | Tutor CLI: `omp`, `claude`, `codex`, or `pi`. Use `off` for self-grading. |
 | `PRACTICE_MODEL` | the CLI's default | Initial tutor model |
 | `PRACTICE_TUTOR_CMD` | the CLI's name | Command that replaces the tutor CLI (the tests use fakes) |
 | `PRACTICE_DATA` | `data/` | Where your progress is kept |

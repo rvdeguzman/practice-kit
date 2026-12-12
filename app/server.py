@@ -2,7 +2,8 @@
 
     uv run --with sympy python app/server.py [--open]
 
-Environment: PRACTICE_PORT (8251), PRACTICE_TUTOR (omp, claude, codex or pi; default: the first on PATH),
+Environment: PRACTICE_PORT (8251), PRACTICE_TUTOR (omp, claude, codex or pi, or off for self-graded practice
+with no tutor; default: the first on PATH),
 PRACTICE_TUTOR_CMD (command that replaces the tutor CLI), PRACTICE_MODEL (initial tutor model; default is
 the CLI's own default), PRACTICE_DATA (state directory),
 PRACTICE_PUBLIC_HOSTS (comma-separated `host:port` names served over HTTPS by a reverse proxy).
@@ -113,6 +114,7 @@ HELP_KIND = {
     "hint": "hint", "hint-part": "hint",
 }  # fmt: skip
 TUTOR_PROCESSES = 5  # replies that can run at once; a long-lived CLI process holds about 300 MB
+TUTOR_OFF = "off"  # PRACTICE_TUTOR value that runs no tutor: written answers are self-graded
 
 
 class ApiError(Exception):
@@ -318,20 +320,30 @@ class App:
 
         self.title = " ".join(value for value in (self.course["code"] or self.course["name"], self.course["exam"], "practice") if value)
         self.tutor_name = tutor
-        make = tutor_backend(tutor)
-        prompt = tutoring.system_prompt(config, sheets)
-        session_root, log = self.data_dir / tutor, self.data_dir / f"{tutor}.log"
-        self.tutor = tutoring.TutorPool(
-            lambda: make(tutor_cmd or (tutor,), prompt, session_root, log, model), TUTOR_PROCESSES
-        )
+        self.tutor_enabled = tutor != TUTOR_OFF
+        self.tutor: tutoring.TutorPool | None = None
+        self.replies: Replies | None = None
+        if self.tutor_enabled:
+            make = tutor_backend(tutor)
+            prompt = tutoring.system_prompt(config, sheets)
+            session_root, log = self.data_dir / tutor, self.data_dir / f"{tutor}.log"
+            self.tutor = tutoring.TutorPool(
+                lambda: make(tutor_cmd or (tutor,), prompt, session_root, log, model), TUTOR_PROCESSES
+            )
+            self.replies = Replies(self.tutor, TUTOR_PROCESSES)
         self._bank: dict[str, dict] = {}
         self._bank_mtime: int | None = None
         self._sent_context: dict[str, str] = {}  # question id -> digest of the context its thread last got
-        self.replies = Replies(self.tutor, TUTOR_PROCESSES)
 
     def close(self) -> None:
-        self.tutor.close()
+        if self.tutor is not None:
+            self.tutor.close()
         self.store.close()
+
+    def _require_tutor(self) -> tuple[tutoring.TutorPool, "Replies"]:
+        if self.tutor is None or self.replies is None:
+            raise ApiError(503, "The tutor is turned off on this server.")
+        return self.tutor, self.replies
 
     # lookups --------------------------------------------------------------------------
 
@@ -390,6 +402,7 @@ class App:
             "sections": self.sections,
             "playlists": self.store.playlists(),
             "resources": self.resources(),
+            "tutor_enabled": self.tutor_enabled,
         }
 
     def resources(self) -> dict | None:
@@ -404,7 +417,10 @@ class App:
         model_id = _text(body, "modelId").strip()
         if not provider or not model_id:
             raise ApiError(400, "provider and modelId are required")
-        return self.tutor.select_model(provider, model_id)
+        return self._require_tutor()[0].select_model(provider, model_id)
+
+    def tutor_models(self, query: str) -> dict:
+        return {"tutor": self.tutor_name, **self._require_tutor()[0].models(query)}
 
     def bank_item(self, qid: str) -> dict:
         question = self.question(qid)
@@ -448,6 +464,7 @@ class App:
             "part": attempt["part"],
             "suggested": verdict["suggested"],
             "faults": verdict["faults"],
+            "manual": verdict.get("manual", False),
             "help_before": attempt["help_before"],
             "self_grade": attempt["self_grade"],
         }
@@ -469,14 +486,16 @@ class App:
                 {"role": m["role"], "text": m["text"], "at": m["at"], "image": m["image_path"]} for m in messages
             ],
             "earlier": 0 if earlier else older,
-            "replying": self.replies.get(question.id) is not None,
+            "replying": self.replies is not None and self.replies.get(question.id) is not None,
         }
 
     def live_reply(self, qid: str) -> Reply | None:
-        return self.replies.get(self.question(qid).id)
+        question = self.question(qid)
+        return None if self.replies is None else self.replies.get(question.id)
 
     def stop_reply(self, body: dict) -> dict:
-        return {"stopping": self.replies.stop(self.question(body.get("id")).id)}
+        question = self.question(body.get("id"))
+        return {"stopping": self.replies is not None and self.replies.stop(question.id)}
 
     def stats(self) -> dict:
         counted = self.store.stats(self._patterns)
@@ -762,6 +781,7 @@ class App:
         return part
 
     def chat_turn(self, body: dict) -> Reply:
+        replies = self._require_tutor()[1]
         question = self.question(body.get("id"))
         action = body.get("action") or "chat"
         if action not in ("chat", "hint", "review", "define"):
@@ -780,7 +800,7 @@ class App:
             shown = message or CANNED_MESSAGE.get(action) or ("(photo)" if image else "")
         if not shown:
             raise ApiError(400, "empty message")
-        return self.replies.start(
+        return replies.start(
             question.id, lambda: self._turn(question, action, message, image, shown, lambda reply: {})
         )
 
@@ -794,6 +814,8 @@ class App:
         if not text and not image:
             raise ApiError(400, "write your argument or attach a photo of it")
         qid = question.id
+        if self.replies is None:
+            return self._manual_submit(question, text, part, image)
         heading = f"Submitted part ({part}) for review" if part else "Submitted for review"
         shown = f"**{heading}**\n\n{text or '(photo only)'}"
 
@@ -820,6 +842,15 @@ class App:
             return self._turn(question, "grade-part" if part else "grade", "", image, shown, reviewed)
 
         return self.replies.start(qid, turn)
+
+    def _manual_submit(self, question: Question, text: str, part: str | None, image: tuple[str, str, bytes] | None) -> Reply:
+        """Tutor off: record the attempt for the student's own Pass or Fail, as an already finished reply."""
+        attempt_id, _ = self.store.add_attempt(question.id, text, part=part, image_path=image[0] if image else None)
+        self.store.set_review(attempt_id, {"review": None, "suggested": None, "faults": [], "manual": True}, None)
+        reply = Reply(question.id)
+        review = self._review(self.store.attempt(attempt_id))
+        reply.settle("done", review | {"status": self.store.bank_statuses().get(question.id, "never")})
+        return reply
 
 
 # --------------------------------------------------------------------------------------
@@ -978,7 +1009,7 @@ class Handler(BaseHTTPRequestHandler):
 
 ROUTES: dict[tuple[str, str], Callable[[Handler, dict], None]] = {
     ("GET", "/api/catalog"): lambda h, q: h._json(h.app.catalog()),
-    ("GET", "/api/tutor/models"): lambda h, q: h._json({"tutor": h.app.tutor_name, **h.app.tutor.models(q.get("q", ""))}),
+    ("GET", "/api/tutor/models"): lambda h, q: h._json(h.app.tutor_models(q.get("q", ""))),
     ("POST", "/api/tutor/model"): lambda h, q: h._json(h.app.select_model(h._body())),
     ("GET", "/api/bank/item"): lambda h, q: h._json(h.app.bank_item(q.get("id", ""))),
     ("GET", "/api/chat/history"): lambda h, q: h._json(h.app.history(q.get("id", ""), q.get("all") == "1")),
@@ -1020,14 +1051,14 @@ def main() -> None:
     port = int(os.environ.get("PRACTICE_PORT", "8251"))
     public_hosts = tuple(h for h in os.environ.get("PRACTICE_PUBLIC_HOSTS", "").split(",") if h)
     data_dir = os.environ.get("PRACTICE_DATA")
-    tutor = os.environ.get("PRACTICE_TUTOR") or detect_tutor()
-    if tutor is None:
-        print("No tutor CLI on PATH (omp, claude, codex or pi): every mode but the tutor works.", flush=True)
     command = os.environ.get("PRACTICE_TUTOR_CMD")
+    tutor = os.environ.get("PRACTICE_TUTOR") or detect_tutor() or ("omp" if command else TUTOR_OFF)
+    if tutor == TUTOR_OFF:
+        print("Tutor off: written answers are self-graded.", flush=True)
     app = App(
         data_dir=Path(data_dir) if data_dir else None,
-        tutor=tutor or "omp",
-        tutor_cmd=tuple(shlex.split(command)) if command else None,
+        tutor=tutor,
+        tutor_cmd=tuple(shlex.split(command)) if command and tutor != TUTOR_OFF else None,
         model=os.environ.get("PRACTICE_MODEL") or None,
     )
     try:
@@ -1047,7 +1078,8 @@ def main() -> None:
     print(f"{app.title}: {url}", flush=True)
     for host in public_hosts:
         print(f"{app.title}: https://{host}/", flush=True)
-    threading.Thread(target=app.tutor.warm, daemon=True).start()
+    if app.tutor is not None:
+        threading.Thread(target=app.tutor.warm, daemon=True).start()
     if args.open:
         webbrowser.open(url)
     try:

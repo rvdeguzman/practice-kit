@@ -545,6 +545,8 @@ async function loadCatalog() {
   document.title = title;
   $('#course-title').textContent = title;
   state.docs = new Map((state.catalog.resources?.folders ?? []).flatMap((folder) => folder.docs.map((doc) => [doc.id, doc])));
+  state.tutor = state.catalog.tutor_enabled;
+  appRoot.classList.toggle('tutor-off', !state.tutor);
   renderFilters();
   renderExplorer();
   for (const view of views.values()) view.refresh?.();
@@ -675,7 +677,7 @@ function chatTitle() {
 }
 
 function bindChat(qid) {
-  if (state.chat === qid) return;
+  if (!state.tutor || state.chat === qid) return;
   state.chat = qid;
   state.chatReady = loadChat();
 }
@@ -763,6 +765,18 @@ async function runTutor(path, body, shown) {
   if (view) pin(view.uri);
   addMessage('user', shown.text, shown.image);
   return followReply(path, body);
+}
+
+// A written attempt: reviewed by the tutor, or with the tutor off, recorded for the student's own call.
+async function submitAttempt(body, shown) {
+  if (state.tutor) return runTutor('/api/bank/submit', body, shown);
+  try {
+    const { event, data } = await stream('/api/bank/submit', body, () => {});
+    return event === 'done' ? data : null;
+  } catch (error) {
+    toast(error.message);
+    return null;
+  }
 }
 
 // Stream the bound question's reply into the chat, from its first word; returns the `done`
@@ -984,7 +998,7 @@ function drillView(data) {
       banner.className = verdict.correct ? 'banner ok' : 'banner bad';
       fill(banner,
         h('strong', {}, verdict.correct ? `Correct${helped}.` : 'Not yet.'),
-        verdict.correct ? null : ' Fix the marked fields and check again, or ask the tutor where it went wrong.',
+        verdict.correct ? null : state.tutor ? ' Fix the marked fields and check again, or ask the tutor where it went wrong.' : ' Fix the marked fields and check again.',
         verdict.parse_errors.length ? h('ul', {}, verdict.parse_errors.map((error) => h('li', {}, error))) : null,
       );
       banner.hidden = false;
@@ -1187,7 +1201,7 @@ function quizView(initial, stream = null) {
     next = h('button', { type: 'button', class: 'primary', hidden: true, onclick: advance },
       stream ? `${stream.nextLabel} · Space / Enter` : 'Retry same question');
     const help = h('button', {
-      type: 'button', class: 'ghost',
+      type: 'button', class: 'ghost tutor-only',
       onclick: () => {
         bindChat(view.qid);
         setCollapsed('chat', false);
@@ -1205,7 +1219,7 @@ function quizView(initial, stream = null) {
     element.scrollTop = 0;
   };
   view.keydown = (event) => {
-    if (event.key === '?') {
+    if (event.key === '?' && state.tutor) {
       event.preventDefault();
       bindChat(view.qid);
       setCollapsed('chat', false);
@@ -1466,7 +1480,7 @@ function arrangeView(initial, stream = null) {
         h('button', { type: 'button', onclick: advance }, stream?.nextLabel ?? 'Shuffle again'),
         h('span', { class: 'grow' }),
         h('button', {
-          type: 'button', class: 'ghost',
+          type: 'button', class: 'ghost tutor-only',
           onclick: () => {
             bindChat(view.qid);
             setCollapsed('chat', false);
@@ -1481,7 +1495,7 @@ function arrangeView(initial, stream = null) {
     element.scrollTop = 0;
   };
   view.keydown = (event) => {
-    if (event.key === '?') {
+    if (event.key === '?' && state.tutor) {
       event.preventDefault();
       bindChat(view.qid);
       setCollapsed('chat', false);
@@ -1625,9 +1639,11 @@ function bankView(data) {
         toast(error.message);
       }
     };
-    const suggestion = review.suggested
-      ? `The review of part (${label}) suggests ${review.suggested.toUpperCase()}${review.faults.length ? ` (rubric faults ${review.faults.join(', ')})` : ''}.`
-      : `The review of part (${label}) gave no verdict.`;
+    const suggestion = review.manual
+      ? `Part (${label}) recorded. Compare it with the reference and grade it yourself.`
+      : review.suggested
+        ? `The review of part (${label}) suggests ${review.suggested.toUpperCase()}${review.faults.length ? ` (rubric faults ${review.faults.join(', ')})` : ''}.`
+        : `The review of part (${label}) gave no verdict.`;
     banner.replaceChildren(
       h('p', {}, `${suggestion} Your call:`),
       h('div', { class: 'actions' },
@@ -1653,9 +1669,11 @@ function bankView(data) {
       showPartReview(review.part);
       return;
     }
-    const suggestion = review.suggested
-      ? `The review suggests ${review.suggested.toUpperCase()}${review.faults.length ? ` (rubric faults ${review.faults.join(', ')})` : ''}.`
-      : 'The review gave no verdict.';
+    const suggestion = review.manual
+      ? 'Attempt recorded. Reveal the reference, compare your answer and grade it yourself.'
+      : review.suggested
+        ? `The review suggests ${review.suggested.toUpperCase()}${review.faults.length ? ` (rubric faults ${review.faults.join(', ')})` : ''}.`
+        : 'The review gave no verdict.';
     const help = review.help_before === 'none' ? 'No help before this attempt.' : `Help before this attempt: ${review.help_before}.`;
     grade.className = 'banner';
     grade.replaceChildren(
@@ -1674,7 +1692,7 @@ function bankView(data) {
       toast(`Answer part (${part.label}) first, or attach a photo of it.`);
       return;
     }
-    const done = await runTutor('/api/bank/submit', { id: data.id, part: part.label, text, image },
+    const done = await submitAttempt({ id: data.id, part: part.label, text, image },
       { text: `**Submitted part (${part.label}) for review**\n\n${text || '(photo only)'}`, image });
     if (!done || !isCurrent()) return;
     attachment.clear();
@@ -1727,12 +1745,12 @@ function bankView(data) {
           type: 'button',
           class: 'idle-only',
           disabled: Boolean(state.stream) || state.model.pending,
-          title: 'Review just this part; the others are left out of the verdict',
+          title: state.tutor ? 'Review just this part; the others are left out of the verdict' : 'Record just this part and grade it yourself',
           onclick: () => checkPart(part),
-        }, `Check part (${part.label})`),
+        }, `${state.tutor ? 'Check' : 'Record'} part (${part.label})`),
         h('button', {
           type: 'button',
-          class: 'ghost idle-only',
+          class: 'ghost idle-only tutor-only',
           disabled: Boolean(state.stream) || state.model.pending,
           title: 'One hint for this part, from what you have written in it so far',
           onclick: () => hintPart(part),
@@ -1817,7 +1835,7 @@ function bankView(data) {
       return;
     }
     grade.hidden = true;
-    const done = await runTutor('/api/bank/submit', { id: data.id, text: written, image },
+    const done = await submitAttempt({ id: data.id, text: written, image },
       { text: `**Submitted for review**\n\n${written || '(photo only)'}`, image });
     if (!done || !isCurrent()) return;
     attachment.clear();
@@ -1869,7 +1887,8 @@ function bankView(data) {
       thumb,
       grade,
       h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'primary idle-only', disabled: Boolean(state.stream), onclick: submit }, 'Submit for review'),
+        h('button', { type: 'button', class: 'primary idle-only', disabled: Boolean(state.stream), onclick: submit },
+          state.tutor ? 'Submit for review' : 'Submit for self-grading'),
         attachment.controls,
         h('button', { type: 'button', onclick: startOver }, 'Start over'),
         h('span', { class: 'grow' }),
@@ -2251,10 +2270,12 @@ function makeGroupElement(group) {
     h('div', { class: 'empty' },
       h('p', {}, 'Open a drill topic, a proof or a resource from the explorer on the left.'),
       h('p', {}, h('b', {}, 'Drill'), ' generates a fresh mechanical problem each time and checks it exactly. ',
-        h('b', {}, 'Proofs'), ' are the course bank: write the argument (or photograph your paper) and get it reviewed against your course rubric. ',
+        h('b', {}, 'Proofs'), state.tutor
+          ? ' are the course bank: write the argument (or photograph your paper) and get it reviewed against your course rubric. '
+          : ' are the course bank: write your answer, compare it with the reference, and record Pass or Fail. ',
         h('b', {}, 'Resources'), ' are the cheat sheet and course reading material.'),
       h('p', {}, 'Tabs open in panes: drag a tab to the right edge of a pane, or use ⫿, to see two side by side. '
-        + 'The tutor follows the last problem you worked in and keeps each problem\'s conversation.')));
+        + (state.tutor ? 'The tutor follows the last problem you worked in and keeps each problem\'s conversation.' : ''))));
   group.el = h('section', { class: 'group' }, group.bar, group.body);
   group.el.addEventListener('pointerdown', () => {
     const index = workspace.groups.indexOf(group);
@@ -2584,9 +2605,9 @@ window.addEventListener('hashchange', route);
 
 setView('drill');
 state.chatReady = loadChat();
-loadModels();
 const startHash = location.hash;
 refresh()
+  .then(() => { if (state.tutor) loadModels(); })
   .then(restoreWorkspace)
   .then(() => {
     if (startHash) {
