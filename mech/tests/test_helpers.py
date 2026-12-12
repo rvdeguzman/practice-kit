@@ -133,6 +133,22 @@ def test_quickpick_shows_decimal_answers_as_typed(register_pick):
     assert problem.check({"choice": "$2.048$"}).correct
 
 
+@pytest.mark.parametrize(("raw", "expected", "label"), [
+    ("1.0/3", "1/3", r"$\frac{1}{3}$"),
+    ("1.2345678901234567890123456789", "1.2345678901234567890123456789", "$1.2345678901234567890123456789$"),
+    ("-0.0050", "-0.005", "$-0.0050$"),
+])
+def test_decimal_quickpick_preserves_the_exact_answer(register_pick, raw, expected, label):
+    def generate(seed):
+        return make_problem("exact", seed, "Evaluate the expression.", [scalar_part("n", "Value", expected)],
+                            expected, "Simplify.", {"n": raw}, [], [])
+
+    topic = register_pick(Topic("exact", "Exact value", "arithmetic", "", generate), ("n",))
+    problem = topic.generate(0)
+    assert problem.check({"choice": label}).correct
+    assert not problem.check({"choice": "$0.3$"}).correct
+
+
 def test_quickpick_requires_a_rejected_alternative(register_pick):
     def generate(seed):
         problem = DRILL.generate(seed)

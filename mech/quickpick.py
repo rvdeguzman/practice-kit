@@ -5,7 +5,6 @@ from __future__ import annotations
 import random
 import re
 from collections.abc import Callable, Iterator, Sequence
-from decimal import ROUND_HALF_UP, Decimal
 
 import sympy
 from sympy import Symbol
@@ -21,8 +20,12 @@ def _decimal(raw: str, value) -> str | None:
     places = max((len(digits) for digits in re.findall(r"\.(\d+)", raw)), default=0)
     if not places or not value.is_Rational:
         return None
-    exact = Decimal(int(value.p)) / Decimal(int(value.q))
-    return str(exact.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP))
+    scale = 10**places
+    scaled, remainder = divmod(abs(int(value.p)) * scale, int(value.q))
+    if remainder:
+        return None  # Rounding would show a different answer from the one the checker accepted.
+    whole, fraction = divmod(scaled, scale)
+    return f"{'-' if value < 0 else ''}{whole}.{fraction:0{places}d}"
 
 
 def _render(kind: str, raw: str) -> str:
