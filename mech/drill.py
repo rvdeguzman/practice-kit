@@ -32,7 +32,7 @@ SCALARS_HINT = "2, 2, -1  (repeat a value once per multiplicity)"
 
 OP_SEP = r",\ "
 
-Graded = tuple[bool, str]
+Graded = tuple[bool, str] | tuple[bool, str, tuple[int, ...]]
 OK: Graded = (True, "correct")
 
 
@@ -413,14 +413,50 @@ def rank_factor(rng: random.Random, m: int, n: int, r: int, bound: int = 9) -> t
 
 
 @dataclass(frozen=True)
+class Slip:
+    """A known mistake: a wrong answer that `match`es it is told `message` instead of a bare "incorrect".
+
+    `sample` is the mistake as a student would type it; the tests check that it earns `message`.
+    A message names the mistake and never shows the expected value.
+    """
+
+    sample: str
+    message: str
+    match: Callable[[object], bool]
+
+
+def slips_for(
+    pairs: Iterable[tuple[object, str]],
+    expected,
+    close: Callable[[object, object], bool],
+    typed_as: Callable[[object], str],
+) -> tuple[Slip, ...]:
+    """Slips for (wrong value, message) pairs, matched with the part's own tolerance `close`.
+
+    A slip whose typed sample the part would accept, or that an earlier slip already catches, could never
+    be shown, so it is dropped: generators may list every mistake without checking for coincidences.
+    """
+    kept: list[tuple[object, str, str]] = []
+    for value, message in pairs:
+        value = sympy.sympify(value)
+        sample = typed_as(value)
+        typed_value = parse_field("scalar", sample)
+        if close(typed_value, expected) or any(close(typed_value, earlier) for earlier, _, _ in kept):
+            continue
+        kept.append((value, message, sample))
+    return tuple(Slip(sample, message, lambda given, value=value: close(given, value)) for value, message, sample in kept)
+
+
+@dataclass(frozen=True)
 class Part:
     """One answer field and how to grade it.
 
-    `grade` receives the parsed value and returns (ok, message).  A part with `gate` set
-    depends on a choice field: it is graded only when that choice was answered correctly,
+    `grade` receives the parsed value and returns (ok, message), optionally followed by marks.
+    A part with `gate` set depends on a choice field: it is graded only when that choice was answered correctly,
     and only if `applies` (e.g. coefficients only make sense when the vector is in the span).
     With `context` set, `grade` is called as grade(value, values) and sees every parsed answer
     (S is checked against the student's own D); it may return ok=None for "cannot grade yet".
+    When `grade` says wrong, the first of `slips` that matches the answer supplies the message.
     """
 
     field: AnswerField
@@ -429,6 +465,7 @@ class Part:
     applies: bool = True
     blank: Graded = (False, "no answer given")
     context: bool = False
+    slips: tuple[Slip, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -494,9 +531,13 @@ class Checker:
     def _grade(part: Part, values: Mapping[str, object]) -> Graded:
         if part.field.name not in values:
             return part.blank
-        if part.context:
-            return part.grade(values[part.field.name], values)
-        return part.grade(values[part.field.name])
+        value = values[part.field.name]
+        result = part.grade(value, values) if part.context else part.grade(value)
+        if result[0] is False:
+            slip = next((slip for slip in part.slips if slip.match(value)), None)
+            if slip:
+                return (False, slip.message, *result[2:])
+        return result
 
 
 def make_problem(
@@ -509,6 +550,8 @@ def make_problem(
     reference: Mapping[str, str],
     alternates: Sequence[Mapping[str, str]],
     wrong: Sequence[Mapping[str, str]],
+    *,
+    figure: Mapping | None = None,
 ) -> Problem:
     """Assemble a Problem.  `alternates` and `wrong` are overrides applied to `reference`."""
     reference = dict(reference)
@@ -518,6 +561,7 @@ def make_problem(
         seed=seed,
         prompt=prompt,
         fields=tuple(part.field for part in parts),
+        figure=figure,
         answer=answer,
         solution=solution,
         check=Checker(
@@ -540,7 +584,11 @@ def choice_part(
     return Part(AnswerField(name, label, "choice", choices=choices), grade)
 
 
-def scalar_part(name: str, label: str, expected, hint: str = SCALAR_HINT, complex_parts: bool = False, **kw) -> Part:
+def scalar_part(
+    name: str, label: str, expected, hint: str = SCALAR_HINT, complex_parts: bool = False,
+    slips: Iterable[tuple[object, str]] = (), **kw,
+) -> Part:
+    """An exact value.  `slips` pairs a value a known mistake produces with the message naming that mistake."""
     expected = sympy.sympify(expected)
 
     def grade(given) -> Graded:
@@ -556,7 +604,127 @@ def scalar_part(name: str, label: str, expected, hint: str = SCALAR_HINT, comple
             return False, "both the real and the imaginary part are wrong"
         return False, "incorrect value"
 
-    return Part(AnswerField(name, label, "scalar", hint=hint, optional="gate" in kw), grade, **kw)
+    caught = slips_for(slips, expected, lambda a, b: is_zero(norm(a - b)), typed)
+    return Part(AnswerField(name, label, "scalar", hint=hint, optional="gate" in kw), grade, slips=caught, **kw)
+
+
+def _typed_cell(value, slack) -> str:
+    """A table cell as a student types it: a column with slack 10^-k takes k decimal places (half up)."""
+    if not slack or value.is_integer or not value.is_real:
+        return typed(value)
+    places = next((k for k in range(1, 7) if slack == sympy.Rational(1, 10**k)), None)
+    if places is None:
+        return typed(value)
+    scale = 10**places
+    rounded = int(sympy.floor(abs(value) * scale + sympy.S.Half))
+    whole, fraction = divmod(rounded, scale)
+    sign = "-" if value < 0 else ""
+    return f"{sign}{whole}.{fraction:0{places}d}"
+
+
+def table_part(
+    name: str, label: str, expected: Sequence[Sequence], columns: Sequence[str], *,
+    given: Sequence[Sequence[bool]] | None = None, slack: Sequence | None = None,
+    row_labels: Sequence[str] | None = None, add_rows: bool = False,
+    slips: Iterable[tuple[int, int, object, str]] = (),
+) -> Part:
+    """A numeric table with (row, column, wrong value, message) slips matched using column slack."""
+    expected = Matrix(expected)
+    columns = list(columns)
+    if len(columns) != expected.cols:
+        raise ValueError("table columns must match the expected table")
+    tolerances = [sympy.sympify(value) for value in slack] if slack is not None else [sympy.S.Zero] * expected.cols
+    if len(tolerances) != expected.cols or any(value < 0 for value in tolerances):
+        raise ValueError("provide one nonnegative slack per column")
+    if given is not None and (len(given) != expected.rows or any(len(row) != expected.cols for row in given)):
+        raise ValueError("given mask must match the expected table")
+    if row_labels is not None and len(row_labels) != expected.rows:
+        raise ValueError("row labels must match the expected table")
+    widget = {
+        "type": "table", "columns": columns, "rows": expected.rows,
+        "given": [[_typed_cell(expected[i, j], tolerances[j]) if given is not None and given[i][j] else None
+                   for j in range(expected.cols)] for i in range(expected.rows)],
+        "add_rows": add_rows,
+    }
+    if row_labels is not None:
+        widget["row_labels"] = list(row_labels)
+
+    cell_slips = []
+    caught = []
+    for row, column, wrong, message in slips:
+        if not (0 <= row < expected.rows and 0 <= column < expected.cols):
+            raise ValueError("slip cell must be inside the expected table")
+        typed_wrong = _typed_cell(sympy.sympify(wrong), tolerances[column])
+        wrong = parse_field("scalar", typed_wrong)
+        if _within_slack(wrong, expected[row, column], tolerances[column]):
+            continue
+        if any(r == row and c == column and _within_slack(wrong, w, tolerances[column])
+               for r, c, w, _ in cell_slips):
+            continue
+        cell_slips.append((row, column, wrong, message))
+        sample = expected.copy()
+        sample[row, column] = wrong
+        caught.append(Slip(
+            "[" + ",".join("[" + ",".join(_typed_cell(sample[i, j], tolerances[j]) for j in range(expected.cols)) + "]"
+                           for i in range(expected.rows)) + "]",
+            message,
+            lambda value, sample=sample: value.shape == sample.shape and all(
+                _within_slack(value[i, j], sample[i, j], tolerances[j])
+                for i in range(expected.rows) for j in range(expected.cols)),
+        ))
+
+    def grade(value: Matrix) -> Graded:
+        if value.rows != expected.rows:
+            return False, f"this table needs {expected.rows} rows"
+        if value.cols != expected.cols:
+            return False, f"this table needs {expected.cols} columns"
+        marks = tuple(i * expected.cols + j for i in range(expected.rows) for j in range(expected.cols)
+                      if not _within_slack(value[i, j], expected[i, j], tolerances[j]))
+        if not marks:
+            return OK
+        messages = {}
+        for index in marks:
+            row, column = divmod(index, expected.cols)
+            for r, c, wrong, message in cell_slips:
+                if r == row and c == column and _within_slack(value[row, column], wrong, tolerances[column]):
+                    messages[message] = None
+                    break
+        if messages:
+            return False, "; ".join(messages), marks
+        names = ", ".join(columns[j] for j in range(expected.cols) if any(k % expected.cols == j for k in marks))
+        return False, f"{len(marks)} incorrect cell{'s' if len(marks) != 1 else ''}; check {names}", marks
+
+    return Part(AnswerField(name, label, "matrix", hint=MATRIX_HINT, widget=widget), grade, slips=tuple(caught))
+
+
+def _within_slack(value, expected, slack) -> bool:
+    difference = norm(value - expected)
+    return is_zero(difference) or (slack > 0 and difference.is_real is True and abs(difference) <= slack)
+
+
+def handles_part(
+    name: str, label: str, expected: Sequence, widget: Mapping, slack=0,
+) -> Part:
+    """Grade named coordinates without putting their expected positions in the widget."""
+    expected = tuple(sympy.sympify(value) for value in expected)
+    slack = sympy.sympify(slack)
+    if slack < 0:
+        raise ValueError("slack must be nonnegative")
+    handles = widget.get("handles", widget.get("labels", ()))
+    if len(handles) != len(expected):
+        raise ValueError("provide one label or handle per expected value")
+    labels = [str(handle.get("label", f"handle {i + 1}")) if isinstance(handle, Mapping) else str(handle)
+              for i, handle in enumerate(handles)]
+
+    def grade(value: Matrix) -> Graded:
+        if value.rows != len(expected):
+            return False, f"this answer needs {len(expected)} handles"
+        marks = tuple(i for i, target in enumerate(expected) if not _within_slack(value[i], target, slack))
+        if not marks:
+            return OK
+        return False, "check " + ", ".join(labels[i] for i in marks), marks
+
+    return Part(AnswerField(name, label, "vector", hint=VECTOR_HINT, widget=widget), grade)
 
 
 def grade_matrix(expected: Matrix, by_columns: bool = False) -> Callable[[Matrix], Graded]:

@@ -14,7 +14,7 @@ import course.puzzles  # noqa: F401
 from mech.core import TOPICS, FieldKind, problem_from_id, register
 from mech.drill import kernel_basis, rank_factor, reduce, unimodular
 from mech.quickpick import register_quickpick
-from ._fixtures import DRILL, QUIZ
+from ._fixtures import DRILL, QUIZ, WIDGETS
 
 SEEDS = range(300)
 KINDS = set(get_args(FieldKind))
@@ -26,13 +26,14 @@ def fixture_topics():
     """Exercise the engine without leaving fixture topics in the application's registry."""
     register(DRILL)
     register(QUIZ)
+    register(WIDGETS)
     quick = register_quickpick(
         DRILL, ("value", "matrix", "vector", "basis", "values", "choice"),
         "Evaluate each requested quantity from the given number.",
         shuffle_headlines=True,
     )
     yield
-    for key in (DRILL.key, QUIZ.key, quick.key):
+    for key in (DRILL.key, QUIZ.key, WIDGETS.key, quick.key):
         TOPICS.pop(key)
 
 
@@ -44,7 +45,7 @@ def test_registry_metadata():
     assert TOPICS[f"quiz-{DRILL.key}"].computed
 
 
-@pytest.fixture(scope="module", params=sorted((*GENERATED, DRILL.key, QUIZ.key, f"quiz-{DRILL.key}")))
+@pytest.fixture(scope="module", params=sorted((*GENERATED, DRILL.key, QUIZ.key, WIDGETS.key, f"quiz-{DRILL.key}")))
 def generated(request):
     """(topic key, problems for all seeds, generation times in seconds)."""
     topic = TOPICS[request.param]
@@ -89,7 +90,7 @@ def test_same_seed_same_problem(generated):
 def test_seeds_give_varied_problems(generated):
     key, problems, _ = generated
     floor = 0.6 if TOPICS[key].kind == "drill" else 0.1  # a quiz may rotate a fixed pool of statements
-    assert len({problem.prompt for problem in problems}) > floor * len(problems)
+    assert len({problem.text_prompt() for problem in problems}) > floor * len(problems)
 
 
 def test_quiz_problems_have_exactly_one_right_option(generated):
@@ -110,10 +111,19 @@ def test_public_payload_hides_answer_and_solution(generated):
     _, problems, _ = generated
     for problem in problems:
         public = problem.public()
-        assert set(public) == {"id", "topic", "prompt", "fields"}
+        assert set(public) == {"id", "topic", "prompt", "fields"} | ({"figure"} if problem.figure else set())
+        if problem.figure:
+            assert public["figure"]["type"] and public["figure"]["alt"].strip(), problem.id
         blob = json.dumps(public)
         assert problem.answer not in blob and problem.solution not in blob, problem.id
         assert json.loads(blob)["fields"][0]["name"] == problem.fields[0].name
+        for field in public["fields"]:
+            if field["widget"] is not None:
+                widget = json.dumps(field["widget"])
+                assert problem.answer not in widget and problem.solution not in widget, problem.id
+                reference = problem.check.reference.get(field["name"])
+                if reference:
+                    assert reference not in widget, problem.id
 
 
 def _describe(problem, answers, verdict):
@@ -157,6 +167,30 @@ def test_perturbed_answers_are_rejected_with_a_reason(generated):
                 expected = reference.get(result.name, "")
                 if len(expected) >= 4:  # shorter strings like "2" occur by coincidence
                     assert expected not in result.message, _describe(problem, answers, verdict)
+
+
+def test_each_slip_names_its_mistake(generated):
+    _, problems, _ = generated
+    for problem in problems:
+        reference = problem.check.reference
+        for part in problem.check.parts:
+            if part.gate and not part.applies:
+                continue
+            name = part.field.name
+            for slip in part.slips:
+                answers = reference | {name: slip.sample}
+                verdict = problem.check(answers)
+                result = next(result for result in verdict.fields if result.name == name)
+                assert result.ok is False and result.message == slip.message, _describe(problem, answers, verdict)
+                if len(reference.get(name, "")) >= 4:
+                    assert reference[name] not in slip.message, _describe(problem, answers, verdict)
+
+
+def test_a_slip_the_part_accepts_is_never_kept():
+    problem = DRILL.generate(0)
+    value = next(part for part in problem.check.parts if part.field.name == "value")
+    assert [slip.message for slip in value.slips] == ["you did not add one"]
+    assert problem.check(problem.check.reference | {"value": "2"}).fields[0].message == "you did not add one"
 
 
 def test_blank_and_garbage_submissions_do_not_crash(generated):

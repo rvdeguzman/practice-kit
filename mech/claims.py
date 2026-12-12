@@ -28,10 +28,10 @@ def claims() -> list[dict]:
             options = problem.fields[0].choices
             correct = options.index(problem.answer.strip("*"))
             if options == TRUE_FALSE:
-                prompt, choices = problem.prompt, ["TRUE", "FALSE"]
+                prompt, choices = problem.text_prompt(), ["TRUE", "FALSE"]
             else:
                 choices = [chr(ord("A") + i) for i in range(len(options))]
-                prompt = "\n".join([problem.prompt, *(f"{c}) {o}" for c, o in zip(choices, options))])
+                prompt = "\n".join([problem.text_prompt(), *(f"{c}) {o}" for c, o in zip(choices, options))])
             found.append({
                 "id": problem.id,
                 "prompt": prompt,

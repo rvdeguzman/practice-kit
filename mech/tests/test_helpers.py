@@ -6,10 +6,10 @@ from dataclasses import replace
 import pytest
 
 from mech.core import AnswerField, TOPICS, Topic
-from mech.drill import Part, basis_part, choice_part, make_problem, scalar_part
+from mech.drill import Part, basis_part, choice_part, make_problem, scalar_part, table_part
 from mech.quickpick import register_quickpick
 from mech.quiz import family_of, mcq, quiz_topic, sibling_seed
-from ._fixtures import DRILL, QUIZ
+from ._fixtures import DRILL, QUIZ, WIDGETS
 
 
 @pytest.fixture
@@ -82,6 +82,40 @@ def test_quickpick_supports_each_field_kind(register_pick, field):
     for wrong in problem.check.wrong:
         assert not problem.check(wrong).correct
     assert topic.computed and topic.kind == "quiz"
+
+
+def test_quickpick_drawing_is_ungraded_and_starts_without_answers(register_pick):
+    topic = register_pick(WIDGETS, ("table",), scratch="handles")
+    problem = topic.generate(5)
+    data = problem.public()
+    assert data["figure"]["widget"]["handles"] == [{"label": "Left"}, {"label": "Right"}]
+    assert problem.text_prompt() == problem.prompt + "\n\nFigure: Position the handles"
+    assert [f["name"] for f in data["fields"]] == ["choice"]
+    assert problem.check({"choice": problem.check.reference["choice"]}).correct
+    assert not problem.check({"handles": "(7,8)"}).correct
+
+
+def test_quickpick_unknown_scratch_field_is_an_author_error(register_pick):
+    topic = register_pick(WIDGETS, ("table",), scratch="missing")
+    with pytest.raises(ValueError, match="missing"):
+        topic.generate(0)
+
+
+@pytest.mark.parametrize("all_given", [False, True])
+def test_quickpick_only_asks_about_missing_cells(register_pick, all_given):
+    def generate(seed):
+        part = table_part("grid", "Table", [[7, 8]], ["Input", "Output"], given=[[True, all_given]])
+        return make_problem("grid", seed, "Add one.", [part], "Eight", "Add one to seven.",
+                            {"grid": "[[7,8]]"}, [], [])
+
+    topic = register_pick(Topic("grid", "Grid", "arithmetic", "", generate), ("grid",))
+    if all_given:
+        with pytest.raises(ValueError, match="grid"):
+            topic.generate(0)
+    else:
+        problem = topic.generate(0)
+        assert "Output in the row where Input is 7" in problem.prompt
+        assert problem.check({"choice": "$8$"}).correct
 
 
 def test_quickpick_nonunique_matrix_holds_other_entries_fixed(register_pick):

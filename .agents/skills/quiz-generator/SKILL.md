@@ -54,6 +54,12 @@ quiz_topic(KEY, "Linearity", "P05", "L7", generate)
 6. Write `why` as one or two sentences: the fact, or a counterexample. **Reveal** shows it.
 7. Register with `quiz_topic(key, title, pattern, lectures, generate)`. Pass `separate=True` for a pool whose statements repeat ones in other topics, such as the true/false parts of the assignments. A separate topic is its own scope in **Quiz**, and the **Theory**, **Mixed**, and pattern scopes leave it out.
 
+## Groups and figures
+
+Set `group=` on `quiz_topic` to offer a named pool across patterns. A `separate=True` topic stays out of group pools.
+
+For a diagram, pass `figure={"type": "diagram", "alt": "...", ...}` to `mcq`, `scale`, or `true_false`. Include only public data. Describe the givens in `alt` without stating the conclusion. The tutor and source audit read that text. In a trusted `course/static/*.js` file, set `practice.figures.diagram` to a function that takes the figure and returns an SVG element. Without a renderer, students see the text instead. Drills and glossary entries can use the same figure format.
+
 ## Coverage
 
 - Give every pattern in `course/course.toml` some quiz questions: its definitions, the hypotheses of its theorems, and the true/false traps the past exams use.

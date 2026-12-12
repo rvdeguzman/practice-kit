@@ -88,6 +88,7 @@ def _headline(
 def _generate(
     topic: Topic, seed: int, headlines: Sequence[str], reason: str,
     setup_text: Callable[[Problem], str] | None, shuffle_headlines: bool, matrix_template: bool,
+    scratch: str | None,
 ) -> Problem:
     rng = random.Random(seed)
     problem = topic.generate(seed)
@@ -107,7 +108,11 @@ def _generate(
     if kind == "matrix":
         matrix = parse_field("matrix", raw)
         cells = _matrix_cells(raw)
-        positions = [(i, j) for i in range(matrix.rows) for j in range(matrix.cols)]
+        table = field.widget if field.widget and field.widget.get("type") == "table" else None
+        positions = [(i, j) for i in range(matrix.rows) for j in range(matrix.cols)
+                     if table is None or table["given"][i][j] is None]
+        if not positions:
+            raise ValueError(f"{problem.id}: {field.name} has no missing cells")
         rng.shuffle(positions)
         if matrix_template:
             # A construction is nonunique. Hold all other entries and any paired matrix fixed,
@@ -135,6 +140,15 @@ def _generate(
         kind = "scalar"
         render = _compact_scalar
         question = f"What is the entry in row {i + 1}, column {j + 1} of {field.label}?"
+        if table:
+            first = table["given"][i][0]
+            if table.get("row_labels"):
+                row = f"row {table['row_labels'][i]}"
+            elif first is not None:
+                row = f"the row where {table['columns'][0]} is {first}"
+            else:
+                row = f"row {i + 1}"
+            question = f"In {field.label}, what is {table['columns'][j]} in {row}?"
         if matrix_template:
             parameterized = matrix.copy()
             parameterized[i, j] = Symbol("t")
@@ -196,7 +210,13 @@ def _generate(
         raise ValueError(f"{problem.id}: no checker-rejected quick-pick alternative")
     prompt = re.sub(r"\s+", " ", setup).strip() + "\n" + question
     why = f"The right answer is {correct}.\n\n" + reason
-    return mcq(f"quiz-{topic.key}", seed, rng, prompt, correct, distractors, why)
+    figure = problem.figure
+    if scratch:
+        source = next((f for f in problem.fields if f.name == scratch), None)
+        if source is None or not source.widget:
+            raise ValueError(f"{problem.id}: {scratch} has no drawing widget")
+        figure = {"type": "widget", "widget": source.widget, "alt": source.label}
+    return mcq(f"quiz-{topic.key}", seed, rng, prompt, correct, distractors, why, figure=figure)
 
 
 def register_quickpick(
@@ -207,6 +227,7 @@ def register_quickpick(
     setup: Callable[[Problem], str] | None = None,
     shuffle_headlines: bool = False,
     matrix_template: bool = False,
+    scratch: str | None = None,
 ) -> Topic:
     """Register a computed quiz named ``quiz-<drill.key>`` from a drill's checker samples.
 
@@ -215,6 +236,7 @@ def register_quickpick(
     ``setup`` may extract the givens from the drill prompt; by default the whole prompt stays.
     With ``matrix_template``, hold other answers and matrix entries fixed and ask for one
     constrained entry, so nonunique matrix constructions remain unambiguous.
+    ``scratch`` names a drill widget to draw on without grading it.
     References use the typed formatters from ``mech.drill``.
     """
     if drill.kind != "drill" or not headlines or not reason.strip():
@@ -222,7 +244,7 @@ def register_quickpick(
     headlines = tuple(headlines)
 
     def generate(seed: int) -> Problem:
-        return _generate(drill, seed, headlines, reason, setup, shuffle_headlines, matrix_template)
+        return _generate(drill, seed, headlines, reason, setup, shuffle_headlines, matrix_template, scratch)
 
     return quiz_topic(
         f"quiz-{drill.key}", f"Quick pick: {drill.title}", drill.pattern,

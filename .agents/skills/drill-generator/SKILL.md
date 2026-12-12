@@ -59,6 +59,15 @@ register(Topic(KEY, "Evaluate a polynomial", "P03", "L2", generate))
 	- `wrong`: at least one near miss that must fail. Use real student mistakes such as a sign slip, a transposed matrix, or a missing eigenvalue.
 8. For a quick pick on the drill, call `register_quickpick(topic, headlines, reason)` from `mech.quickpick` after you register the drill. `headlines` names the answer fields to ask about, in fallback order. `reason` states the method in one or two sentences. Quick picks appear in **Quiz** as multiple choice, with distractors that the checker rejects.
 
+## Optional learning aids
+
+- Set `group=` on `Topic` to list related drills together. Write each step of `solution` as a separate Markdown paragraph or numbered list item. **Reveal answer** shows one step at a time.
+- For a predictable mistake, pass `slips=[(wrong_value, message)]` to `scalar_part`. Explain the mistake without giving the answer. The checker ignores a slip that coincides with the right answer.
+- For a numeric table, use `table_part("grid", "Complete the table", [[2, 4]], ["x", "x²"], given=[[True, False]])`. The student sees 2 and fills in the second cell. Use a matrix reference such as `"[[2,4]]"`. Set `slack` to one absolute tolerance per column. Table slips take `(row, column, wrong_value, message)` with zero-based indices.
+- For draggable values, use `handles_part("points", "Place the endpoints", [2, 4], {"type": "numberline", "min": 0, "max": 6, "handles": [{"label": "Left"}, {"label": "Right"}]})`. Use a vector reference such as `"(2,4)"`. Set `step` so the student can reach each value. See `app/static/widgets.js` for `bars` and `plot`. Pass `scratch="points"` to `register_quickpick` to offer an ungraded sketch.
+- For inline definitions, add one `[[terms]]` table per term to `course/glossary.toml`. Give it a unique `id`, a `name`, a TeX `symbol` without dollar signs or `""`, Markdown `meaning` and `how`, and a `source`. Set `words` and `tex` to arrays of literal phrases and TeX fragments to match. Use `[]` for unused lists.
+- For an interactive resource, put trusted JavaScript in `course/static/` and call `practice.explorers.push({id, title, render})`. Use a unique URL-safe id. `render(container)` builds the example and can return a cleanup function for tab close. Never include answer keys or private material in browser code.
+
 ## A new kind of answer
 
 The answer kinds are the `FieldKind` values in `mech/core.py`. To add one, such as an expression in `x`:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import random
 import secrets
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextvars import ContextVar
 
 from .core import AnswerField, Problem, Topic, register
@@ -62,7 +62,8 @@ def sibling_seed(generate: Callable[[int], Problem], seed: int) -> int:
     return seed
 
 
-def _problem(key: str, seed: int, prompt: str, options: Sequence[str], correct: str, why: str, ordered: bool) -> Problem:
+def _problem(key: str, seed: int, prompt: str, options: Sequence[str], correct: str, why: str,
+             ordered: bool, figure: Mapping | None = None) -> Problem:
     if not why.strip():
         raise ValueError(f"{key}-{seed}: a quiz question needs a reason")
     if correct not in options or len(set(options)) != len(options) or not 2 <= len(options) <= MAX_OPTIONS:
@@ -82,6 +83,7 @@ def _problem(key: str, seed: int, prompt: str, options: Sequence[str], correct: 
         {FIELD: correct},
         [],
         [{FIELD: option} for option in options if option != correct],
+        figure=figure,
     )
 
 
@@ -93,6 +95,8 @@ def mcq(
     correct: str,
     distractors: Sequence[str],
     why: str,
+    *,
+    figure: Mapping | None = None,
 ) -> Problem:
     """Multiple choice: the right option plus up to 3 distinct distractors, shuffled by `rng`.
 
@@ -101,23 +105,25 @@ def mcq(
     pool = [option for option in dict.fromkeys(distractors) if option != correct]
     options = [correct, *rng.sample(pool, min(MAX_OPTIONS - 1, len(pool)))]
     rng.shuffle(options)
-    return _problem(key, seed, prompt, options, correct, why, False)
+    return _problem(key, seed, prompt, options, correct, why, False, figure)
 
 
-def scale(key: str, seed: int, prompt: str, options: Sequence[str], correct: str, why: str) -> Problem:
+def scale(key: str, seed: int, prompt: str, options: Sequence[str], correct: str, why: str,
+          *, figure: Mapping | None = None) -> Problem:
     """Multiple choice whose 2–4 options keep the given order (0, 1, 2, 3 or Step 1 … Step 4)."""
-    return _problem(key, seed, prompt, options, correct, why, True)
+    return _problem(key, seed, prompt, options, correct, why, True, figure)
 
 
-def true_false(key: str, seed: int, statement: str, truth: bool, why: str) -> Problem:
+def true_false(key: str, seed: int, statement: str, truth: bool, why: str,
+               *, figure: Mapping | None = None) -> Problem:
     """True/false: options always in the order True, False (keys 1 and 2)."""
-    return _problem(key, seed, statement, TRUE_FALSE, TRUE_FALSE[0] if truth else TRUE_FALSE[1], why, True)
+    return _problem(key, seed, statement, TRUE_FALSE, TRUE_FALSE[0] if truth else TRUE_FALSE[1], why, True, figure)
 
 
 def quiz_topic(
     key: str, title: str, pattern: str, lectures: str, generate: Callable[[int], Problem],
-    *, computed: bool = False, separate: bool = False,
+    *, computed: bool = False, separate: bool = False, group: str = "",
 ) -> Topic:
     return register(Topic(
-        key, title, pattern, lectures, generate, kind="quiz", computed=computed, separate=separate,
+        key, title, pattern, lectures, generate, kind="quiz", computed=computed, separate=separate, group=group,
     ))

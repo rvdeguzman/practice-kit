@@ -40,7 +40,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Iterator
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -283,6 +283,51 @@ def _text(body: dict, key: str, default: str | None = None) -> str:
     return value
 
 
+def load_glossary(path: Path) -> list[dict]:
+    """Read optional course reference content, rejecting malformed records before startup."""
+    try:
+        with path.open("rb") as file:
+            config = tomllib.load(file)
+    except FileNotFoundError:
+        return []
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"{path}: {error}") from error
+    unknown = config.keys() - {"terms"}
+    if unknown:
+        raise ValueError(f"{path}: unknown key {sorted(unknown)[0]!r}")
+    if "terms" not in config or not isinstance(config["terms"], list):
+        raise ValueError(f"{path}: 'terms' must be an array of tables")
+    fields = {"id", "name", "words", "tex", "symbol", "meaning", "how", "source"}
+    ids = set()
+    for index, term in enumerate(config["terms"], 1):
+        location = f"{path}: terms[{index}]"
+        if not isinstance(term, dict):
+            raise ValueError(f"{location}: must be a table")
+        unknown = term.keys() - fields - {"figure"}
+        if unknown:
+            raise ValueError(f"{location}: unknown key {sorted(unknown)[0]!r}")
+        missing = fields - term.keys()
+        if missing:
+            raise ValueError(f"{location}: missing field {sorted(missing)[0]!r}")
+        for key in sorted(fields):
+            value = term[key]
+            if key in {"words", "tex"}:
+                if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
+                    raise ValueError(f"{location}: {key!r} must be an array of non-empty strings")
+            elif not isinstance(value, str) or (key != "symbol" and not value.strip()):
+                raise ValueError(f"{location}: {key!r} must be a {'string' if key == 'symbol' else 'non-empty string'}")
+        if "figure" in term:
+            figure = term["figure"]
+            if not isinstance(figure, dict) or not all(
+                isinstance(figure.get(k), str) and figure[k].strip() for k in ("type", "alt")
+            ):
+                raise ValueError(f"{location}: figure needs a type and alternative text (alt)")
+        if term["id"] in ids:
+            raise ValueError(f"{location}: duplicate id {term['id']!r}")
+        ids.add(term["id"])
+    return config["terms"]
+
+
 class App:
     """Everything behind the HTTP layer: methods take parsed input and return JSON-ready data."""
 
@@ -300,6 +345,7 @@ class App:
         with (course_dir / "course.toml").open("rb") as manifest:
             config = tomllib.load(manifest)
         self.course = {key: config.get(key, "") for key in ("code", "name", "school", "term", "exam", "exam_date")}
+        self.glossary = load_glossary(course_dir / "glossary.toml")
         self.skills = {pattern["id"]: pattern["name"] for pattern in config.get("patterns", [])}
         self.sections = {pattern["id"]: number for number, pattern in enumerate(config.get("patterns", []), 1)}
         self.recommended = []
@@ -310,6 +356,7 @@ class App:
             self.recommended.append({"key": key, "why": recommendation["why"]})
         sheets = tutoring.load_cheatsheet((course_dir / "cheatsheet.typ").read_text(encoding="utf-8"))
         self.static_dir = Path(__file__).resolve().parent / "static"
+        self.course_static = course_dir / "static"
         self.data_dir = data_dir or ROOT / "data"
         self.bank_build = bank_build or ROOT / "bank" / "build"
         self.image_dir = self.data_dir / "images"
@@ -381,10 +428,13 @@ class App:
             "course": self.course,
             "topics": [
                 {"key": t.key, "title": t.title, "pattern": t.pattern, "lectures": t.lectures, "kind": t.kind,
-                 "computed": t.computed, "separate": t.separate}
+                 "computed": t.computed, "separate": t.separate, "group": t.group}
                 for t in topics
             ],
             "recommended": self.recommended,
+            "glossary": self.glossary,
+            "plugins": [f"/course/static/{quote(path.name)}" for path in sorted(self.course_static.glob("*.js"))
+                        if not path.is_symlink() and path.is_file()],
             "bank": [self._public_item(item, statuses.get(item["id"], "never")) for item in self.bank().values()],
             "skills": self.skills,
             "sections": self.sections,
@@ -528,7 +578,7 @@ class App:
         verdict = question.problem.check(answers)
         result = {
             "correct": verdict.correct,
-            "fields": [{"name": f.name, "ok": f.ok, "message": f.message} for f in verdict.fields],
+            "fields": [{"name": f.name, "ok": f.ok, "message": f.message, "marks": list(f.marks)} for f in verdict.fields],
             "parse_errors": list(verdict.parse_errors),
         }
         # A syntax slip is not a graded attempt: it must not cost the first-try record.
@@ -698,7 +748,7 @@ class App:
             context = tutoring.QuestionContext(
                 title=topic.title,
                 patterns=(topic.pattern,),
-                prompt=f"{problem.prompt}\n\nAnswer fields:\n{fields}",
+                prompt=f"{problem.text_prompt()}\n\nAnswer fields:\n{fields}",
                 prompt_format="markdown",
                 reference=f"Answer:\n{problem.answer}\n\nWorked solution:\n{problem.solution}",
                 **state,
@@ -942,6 +992,12 @@ class Handler(BaseHTTPRequestHandler):
             self._file(app.static_dir, path.removeprefix("/static/"), "max-age=86400")
         elif path.startswith("/static/"):
             self._file(app.static_dir, path.removeprefix("/static/"), "no-cache")
+        elif path.startswith("/course/static/"):
+            relative = unquote(path.removeprefix("/course/static/"))
+            if ("/" in relative or "\\" in relative or "\0" in relative or not relative.endswith(".js")
+                    or (app.course_static / relative).is_symlink()):
+                raise ApiError(404, "not found")
+            self._file(app.course_static, relative, "no-cache")
         elif path.startswith("/bank/svg/"):
             self._file(app.bank_build / "svg", path.removeprefix("/bank/svg/"), "no-cache")
         elif path.startswith("/res/"):
