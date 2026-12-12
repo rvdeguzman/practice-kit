@@ -4,7 +4,7 @@ MARKED := 12.0.2
 VENDOR := app/static/vendor
 STAMP  := $(VENDOR)/.katex-$(KATEX)-marked-$(MARKED)
 
-.PHONY: run open free bank vendor test ingest audit
+.PHONY: run open free bank vendor test extract ingest audit
 
 PORT ?= $(or $(PRACTICE_PORT),8251)
 
@@ -52,6 +52,11 @@ $(STAMP):
 
 test:
 	uv run --with sympy --with pytest python -m pytest -q
+
+# Turn course/sources/ into Markdown under data/extract/ for the agent that builds the course:
+# PDF via mutool, Word via pandoc, PowerPoint read directly (equations, charts, notes kept).
+extract:
+	uv run python tools/extract.py
 
 # GCP grounding (grounding.toml): index course/sources/ in Agent Search, then answer every theory quiz
 # question from it and list where the answer key disagrees. Writes data/grounding/; bills Agent Search.

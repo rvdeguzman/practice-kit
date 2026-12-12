@@ -20,18 +20,19 @@ Everything under `course/` belongs to the student's course. Everything else is t
 | `course/drills/*.py` | Drill and quiz generators |
 | `course/puzzles/*.py` | Proof puzzles cut from posted solutions |
 | `course/slides/*.pdf` | Lecture notes and slides shown in **Resources** |
-| `course/sources/` | The student's raw files; the app never reads them, and `make ingest` uploads them to GCP |
+| `course/sources/` | The student's raw files; the app never reads them. `make extract` turns them into Markdown in `data/extract/`, and `make ingest` uploads them to GCP |
 | `course/tests/` | Checks for course content; `make test` runs them |
 | `mech/` | Problem contract, answer parsing, checkers, quiz helpers, and the proof puzzle engine |
 | `bank/` | Builds `course/` Typst into `bank/build/` |
 | `app/` | Server, tutor, store, and the page |
+| `tools/extract.py` | `make extract`: the sources as Markdown for the agent that builds the course |
 | `tools/grounding.py`, `grounding.toml` | Optional GCP Agent Search index of `course/sources/` and the quiz audit (`make ingest`, `make audit`) |
 
 ## Set up a new copy
 
 1. Run `git status`. If it fails, run `git init`, then commit everything with the message `Start from practice-kit`. If `git remote -v` lists `origin` (the copy was cloned from GitHub), run `git remote remove origin`.
 2. Install the tools that are missing:
-	- `uv`, `typst`, and `mutool` from mupdf. On macOS, run `brew install uv typst mupdf`. On Linux, use the package manager or each project's install page.
+	- `uv`, `typst`, `mutool` from mupdf, and `pandoc`. On macOS, run `brew install uv typst mupdf pandoc`. On Linux, use the package manager or each project's install page.
 	- The tutor runs on the first of `omp`, `claude` (Claude Code), `codex`, or `pi` on `PATH`. Ask the student which one they use, and set `PRACTICE_TUTOR` in their shell profile if it is not the first one installed. Ask them to run that CLI once and log in. Skip this step if the student does not want the tutor. Every other mode works without it.
 3. Run `make test`. The engine tests must pass on the empty course.
 4. Before `make run`, check the port. `make run` first runs `make free`, which kills every process on port 8251. If `lsof -ti tcp:8251` prints a process that is not this app, set `PRACTICE_PORT` to a free port.
