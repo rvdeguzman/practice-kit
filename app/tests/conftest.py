@@ -81,3 +81,26 @@ def client(tmp_path, monkeypatch):
     httpd.shutdown()
     httpd.server_close()
     app.close()
+
+
+@pytest.fixture
+def off_client(tmp_path, monkeypatch):
+    """A server started with PRACTICE_TUTOR=off; starting any tutor fails the test."""
+
+    def no_tutor(*args, **kwargs):
+        raise AssertionError("a tutor was started with the tutor off")
+
+    monkeypatch.setattr(server, "tutor_backend", no_tutor)
+    monkeypatch.setattr(server.tutoring, "TutorPool", no_tutor)
+    app = server.App(
+        data_dir=tmp_path / "data",
+        bank_build=TESTS / "fixtures" / "build",
+        course_dir=TESTS / "fixtures" / "course",
+        tutor=server.TUTOR_OFF,
+    )
+    httpd = server.make_server(app, 0)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield Client(app, httpd.server_address[1], None)
+    httpd.shutdown()
+    httpd.server_close()
+    app.close()

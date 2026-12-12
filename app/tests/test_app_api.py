@@ -82,6 +82,7 @@ def test_public_host_accepts_only_its_https_origin(client):
 
 def test_catalog_lists_topics_and_bank_with_status(client):
     catalog = client.get("/api/catalog")
+    assert catalog["tutor_enabled"] is True
     assert catalog["course"] == {
         "code": "TEST 101", "name": "Practice methods", "school": "Example College",
         "term": "Spring 2030", "exam": "assessment", "exam_date": "2030-05-14",
@@ -361,7 +362,7 @@ def test_bank_submit_streams_review_and_records_attempt(client):
     # Reopening the question before grading asks for the call again.
     assert client.get("/api/bank/item?id=F01")["review"] == {
         "attempt_id": done["attempt_id"], "part": None, "suggested": "fail", "faults": [2, 6],
-        "help_before": "none", "self_grade": None,
+        "manual": False, "help_before": "none", "self_grade": None,
     }
 
     prompt = client.omp_frames("prompt")[0]["message"]
@@ -676,3 +677,40 @@ def test_static_etag_changes_after_rebuild(client, tmp_path, monkeypatch):
 
     assert status == 200 and after != before
     assert gzip.decompress(body) == b"second, rebuilt version"
+
+
+def test_tutor_off_keeps_drills_and_self_graded_bank_practice(off_client):
+    client = off_client
+    assert client.get("/api/catalog")["tutor_enabled"] is False
+
+    problem = client.post("/api/drill/new", {"topic": "zz-test-sum", "seed": 3})  # 4 + 5
+    assert client.post("/api/drill/check", {"id": problem["id"], "answers": {"total": "8"}})["correct"] is False
+    assert client.post("/api/drill/check", {"id": problem["id"], "answers": {"total": "9"}})["correct"] is True
+
+    events = client.sse("/api/bank/submit", {"id": "F01", "text": "my proof"})
+    assert [name for name, _ in events] == ["done"]
+    done = events[0][1]
+    assert done["manual"] is True and done["suggested"] is None and done["faults"] == []
+    assert done["help_before"] == "none" and done["self_grade"] is None
+    assert client.get("/api/bank/item?id=F01")["review"]["attempt_id"] == done["attempt_id"]
+    assert client.get("/api/chat/history?id=F01") == {"messages": [], "earlier": 0, "replying": False}
+    assert client.post("/api/reveal", {"id": "F01"})
+    graded = client.post("/api/self-grade", {"attempt_id": done["attempt_id"], "outcome": "pass"})
+    assert graded == {"id": "F01", "part": None, "status": "passed-independent"}
+    part = client.sse("/api/bank/submit", {"id": "A3-01-O", "part": "a", "text": "**True.**"})[-1][1]
+    assert part["manual"] is True and part["part"] == "a" and part["status"] == "never"
+    stats = {row["pattern"]: row for row in client.get("/api/stats")["patterns"]}
+    assert (stats["P01"]["attempts"], stats["P01"]["passes"]) == (1, 1)
+
+
+def test_tutor_off_answers_tutor_routes_as_unavailable(off_client):
+    client = off_client
+    for method, path, body in [
+        ("POST", "/api/chat", {"id": "F01", "message": "help"}),
+        ("GET", "/api/tutor/models", None),
+        ("POST", "/api/tutor/model", {"provider": "p", "modelId": "m"}),
+    ]:
+        status, data = client.request(method, path, body)
+        assert status == 503 and "turned off" in json.loads(data)["error"], path
+    assert client.events(client.request("GET", "/api/chat/live?id=F01")[1]) == [("idle", {})]
+    assert client.post("/api/chat/stop", {"id": "F01"}) == {"stopping": False}

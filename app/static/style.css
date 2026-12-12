@@ -49,6 +49,8 @@ html, body { height: 100%; margin: 0; background: var(--bg); }
 #app.chat-collapsed #chat > :not(header),
 #app.chat-collapsed #chat > header > :not(.pane-toggle) { display: none; }
 #app.chat-collapsed #chat > header { padding: 8px 6px; border-bottom: 0; }
+#app.tutor-off { --chat-col: 0px; }
+#app.tutor-off #chat, #app.tutor-off .tutor-only { display: none; }
 .pane-toggle { flex: none; width: 26px; height: 26px; padding: 0; line-height: 1; background: transparent; color: var(--muted); }
 #activity { flex: none; width: var(--activity-w); }
 #nav { flex: none; width: var(--nav-col); }
