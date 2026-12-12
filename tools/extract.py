@@ -17,6 +17,7 @@ Needs `mutool` (PDF) and `pandoc` (docx, pptx). Other file types are listed in t
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import posixpath
 import re
@@ -467,10 +468,51 @@ def index(extracts: list[Extract]) -> str:
     return "\n".join(lines) + "\n"
 
 
+STAMP = ".practice-extract"
+
+
+def _digest(folder: Path) -> str:
+    """Fingerprint generated paths and contents so a rebuild never discards a student's additions."""
+    digest = hashlib.sha256()
+    for path in sorted(folder.rglob("*")):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise SystemExit(f"refusing to replace unexpected entry: {path}")
+        if path == folder / STAMP:
+            continue
+        digest.update(os.fsencode(path.relative_to(folder)) + b"\0")
+        if path.is_file():
+            with path.open("rb") as stream:
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.hexdigest()
+
+
 def run(sources: Path, out: Path) -> list[Extract]:
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
+    sources = sources.resolve()
+    if not sources.is_dir():
+        raise SystemExit(f"missing source directory: {sources}")
+    target = out.resolve()
+    if target.is_relative_to(sources) or sources.is_relative_to(target):
+        raise SystemExit(f"source and output directories overlap: {sources}, {out}")
+    if out.is_symlink() or (out.exists() and not out.is_dir()):
+        raise SystemExit(f"refusing to replace {out}: choose a separate output directory")
+    out = target
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        fresh = Path(tmp) / "new"
+        fresh.mkdir()
+        extracts = _build(sources, fresh)
+        (fresh / STAMP).write_text(_digest(fresh), encoding="ascii")
+        if out.exists() and any(out.iterdir()):
+            stamp = out / STAMP
+            if (stamp.is_symlink() or not stamp.is_file()
+                    or stamp.read_bytes() != _digest(out).encode("ascii")):
+                raise SystemExit(f"refusing to replace unrecognized or modified files in {out}; choose an empty directory")
+            out.rename(Path(tmp) / "previous")
+        fresh.rename(out)
+    return extracts
+
+
+def _build(sources: Path, out: Path) -> list[Extract]:
     files = sorted(p for p in sources.rglob("*") if p.is_file() and not p.name.startswith("."))
     files = [p for p in files if not (p.suffix.lower() == ".pdf" and any(p.with_suffix(s).is_file() for s in EXPORTED))]
     with ThreadPoolExecutor() as pool:

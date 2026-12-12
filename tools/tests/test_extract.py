@@ -5,6 +5,8 @@ import zipfile
 import zlib
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -131,6 +133,32 @@ def test_index_lists_every_source_and_pictures_on_text_light_pages(tmp_path):
     pictures = index.split("## Pictures on text-light pages", 1)[1]
     assert "- notes.pdf: page 2 img/notes.pdf/page-2.png" in pictures
     assert "- week1/deck.pptx: slide 2 img/week1/deck.pptx/" in pictures
+
+
+@pytest.mark.parametrize("destination", ["sources", ".", "sources/out", "alias"])
+def test_rejects_overlapping_directories(tmp_path, destination):
+    src = tmp_path / "sources"
+    src.mkdir()
+    original = src / "original.txt"
+    original.write_text("keep me")
+    (tmp_path / "alias").symlink_to(src, target_is_directory=True)
+    with pytest.raises(SystemExit, match="overlap"):
+        run(src, tmp_path / destination)
+    assert original.read_text() == "keep me"
+
+
+@pytest.mark.parametrize("existing", ["unrelated", "added", "edited"])
+def test_rebuild_preserves_unmanaged_files(tmp_path, existing):
+    src, out = tmp_path / "sources", tmp_path / "out"
+    src.mkdir()
+    out.mkdir()
+    if existing != "unrelated":
+        run(src, out)
+    notes = out / ("index.md" if existing == "edited" else "notes.txt")
+    notes.write_text("my own notes")
+    with pytest.raises(SystemExit, match="refusing"):
+        run(src, out)
+    assert notes.read_text() == "my own notes"
 
 
 def test_rerun_replaces_output_of_removed_sources(tmp_path):

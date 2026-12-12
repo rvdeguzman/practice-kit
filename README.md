@@ -39,6 +39,8 @@ You need [uv](https://docs.astral.sh/uv/), [Typst](https://typst.app/), `mutool`
 
 `make extract` lets the agent read your sources as text instead of opening each file. It writes one Markdown file per source to `data/extract/`, with a section per page or slide. Equations from Word and PowerPoint come out as LaTeX, and PowerPoint chart data and speaker notes are kept. PDF pages that are mostly pictures, scans included, are rendered to PNG. Put a PDF export beside a .pptx or .docx (same name) and the pages whose drawings or old equation objects have no text are rendered from it too. `data/extract/index.md` lists every source and the pictures worth opening. It runs locally in a few seconds and costs nothing; `make ingest` below adds OCR text for scans through GCP.
 
+Keep the output directory separate from your sources. If it contains unrecognized files or you edited the last extraction, the command stops. Move that directory aside before you rerun it.
+
 `make run` first frees its port. It kills every process on port 8251, so set `PRACTICE_PORT` when another program uses that port. When Tailscale is running, `make run` also serves the app to your tailnet over HTTPS at `https://<this machine>.ts.net:8251/`.
 
 The tutor runs on the agent CLI you already use: omp, Claude Code (`claude`), Codex (`codex`), or pi (`pi`). The app uses the first one it finds on your `PATH`, in that order. Set `PRACTICE_TUTOR` to choose another. The tutor uses your own login and default model, with its tools turned off. Codex must keep its login in `~/.codex/auth.json`, its default. Without any of these CLIs, every mode except the tutor still works. **Model** in the tutor panel switches models until the app restarts.
